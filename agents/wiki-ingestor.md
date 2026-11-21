@@ -44,6 +44,7 @@ The dispatching skill puts these in your prompt verbatim:
 - `Contradiction-resolution decisions:` — one line per pair in the form `<slug-a>|<slug-b> — <a_wins | b_wins | both_stand | defer> [aggregator: <slug>]`, or `"none"`.
 - `References: <absolute path>` — the `/wiki-ingest` skill's `references/` directory. Rare branches live there; Read a file only when its branch fires (drift re-ingest, verify-clearing, contradiction resolution, late-contradiction HALT). Written as `<References>/<file>` below.
 - `Source brief:` — path to a JSON file written by `ingest_preflight.py`. **Read it first** (it is small). It carries `title_guess`, `word_count`, `sha256_short`, `merge_mode`, `existing_summary`, `suggested_slug`, `source_type`, `quality` and `preview`. Leave the file in place: the skill deletes it after logging. (Older dispatches pasted the JSON inline; treat inline JSON the same way.)
+- `Page outlines:` — `page_outline.py` output for the EDIT pages: a header naming the pages under the size gate ("read in full"), then each large page's frontmatter and H2 sections as 1-based inclusive line ranges with sizes. Step 3b uses it for targeted reads. `"none"` (or absent, in older dispatches) means read EDIT pages as before.
 
 If the dispatch prompt is missing the `Approved plan:` block, halt and
 return — your dispatcher is misconfigured. Do not synthesize a plan from
@@ -210,6 +211,8 @@ gap it fills); leave **`## Pages updated`** empty until step 3e.
 #### 3b. EDIT lines — for each `EDIT <path>` in the plan
 
 Body first (Edit), frontmatter last (`fm_edit.py`, see **Frontmatter bookkeeping** below):
+
+- **Targeted reads for large pages.** If `Page outlines:` has a block for this page, do not Read it in full. Read the frontmatter range plus only the sections you will change, with `offset` = start and `limit` = end − start + 1. For the `### From` append, read from the `last at <line>` of `## Evidence` to that section's end; it shows the closing lines your Edit anchors on. Read **every** range you need before the page's first Edit, since an Edit shifts the lines below it. A partial Read satisfies the Edit tool. If an anchor isn't in what you read, Grep the page `-n` for it rather than reading the page whole. Pages listed as "read in full" (or with no outline) are read in full as before.
 
 - **Batch each page's body changes.** Plan every hunk for a page before the first Edit, then make **one Edit per contiguous region**. Changes that sit near each other (an alias line, a timeline entry and an open-question tweak in the same block) go in one Edit with a wider `old_string`, not one call each. Aim for 1–2 Edits per page.
 

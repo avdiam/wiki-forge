@@ -185,11 +185,20 @@ coverage.
 
 #### 7c. Read the matched pages
 
-Combine the unique hits from 7a + 7b. Cap at ~10–15 pages total. For each
-hit, read **only** the frontmatter and the section relevant to the
-overlap (use the Read tool's `offset`/`limit` parameters). Do not read
-full pages; the goal is enough context to know what each page currently
-says about the relevant topic.
+Combine the unique hits from 7a + 7b. Cap at ~10–15 pages total. First get
+their outlines in **one call**:
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/page_outline.py" <wiki> <slug-1> <slug-2> ...
+```
+
+The first line names pages under the size gate (20K chars) as "read in full".
+Each large page gets its frontmatter and H2 sections, with 1-based inclusive line
+ranges and sizes (`offset` = start, `limit` = end − start + 1). For each hit,
+read **only** the frontmatter and the section relevant to the overlap. Do not
+read full pages; the goal is enough context to know what each page currently
+says about the relevant topic. **Keep the output:** step 12 passes the outlines
+of the large EDIT pages to the agent.
 
 > **FORBIDDEN by default:** Read() of `wiki/pages/indexes/index-concepts.md` or
 > `wiki/pages/indexes/index-entities.md`. At current scale these are
@@ -395,6 +404,12 @@ Or "none" if the takeaway didn't surface any contradiction-resolution blocks.>
 
 Source brief: <brief_path from step 3>
 
+Page outlines:
+<the step-7c page_outline.py output, cut to the EDIT pages: the header line
+(trimmed to name only EDIT pages) plus the block of each large EDIT page.
+If an EDIT page wasn't among the step-7c hits, rerun page_outline.py on the
+EDIT slugs instead. "none" if every EDIT page is under the size gate.>
+
 Honor the approved plan. The plan's Contradictions list tells you which
 pages need > [!WARNING] Contradiction Detected: callouts and what to put
 in them. New categories were already approved by the user — apply them as
@@ -414,6 +429,7 @@ Notes on the prompt shape:
 - **Pass the brief by path.** The agent reads the JSON file itself; pasting it costs output tokens and invites transcription errors.
 - **Do not paste the full source content.** The agent reads the raw file directly via the `Source:` path. Pasting it doubles token cost in the fork.
 - **Do not paste page-discovery results.** The plan's CREATE/EDIT lines name the exact pages to touch — that's the only discovery output the agent needs. The agent does NOT re-discover.
+- **Paste the outlines (large EDIT pages only).** The exception to the rule above. Hub pages run 20–125K chars, and with an outline the agent reads only the frontmatter and the sections it edits, with no extra call. Nothing writes to the wiki between step 7c and dispatch, so the line numbers still hold.
 
 ### 13. Close the operation (telemetry + triage tick)
 
