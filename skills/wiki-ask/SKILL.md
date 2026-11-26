@@ -12,7 +12,7 @@ Dispatch targets:
 - **`/wiki-graph`** — structural traversal (`path` / `neighbors` / `subgraph`). Deterministic stdlib, ~no token cost.
 - **`/wiki-trace`** — claim provenance: a *specific* quote/claim/anchor → its raw-vault source span. Deterministic stdlib, ~no token cost.
 - **`/wiki-summarize`** — topic-coverage audit (five-section report). Always dispatches the librarian.
-- **`/wiki-query`** — prose-synthesis Q&A. The fall-through default for vague or open-ended reads.
+- **`/wiki-query`** — prose-synthesis Q&A. The fall-through default for vague or open-ended reads. Also its `--template gaps|debate|insight` forms (fixed question shapes) and `--format table`.
 
 *Architecturally: inline tool-orchestration. No subagent dispatch — the router runs inline and invokes the target skill via the Skill tool.*
 
@@ -38,10 +38,15 @@ Match the query against these patterns, in order. The first match wins; nothing 
 | **Neighborhood** | "what's near X", "neighbors of X", "N-hop around X" | `/wiki-graph neighbors X [--depth N]` (default 1; explicit "N-hop" overrides) |
 | **Subgraph** | "subgraph around X", "cluster around X", "everything connected to X" | `/wiki-graph subgraph X` |
 | **Provenance** | "where did this claim come from", "trace this quote", "source span for '<quote>'", or a `[[page-slug#claim-id]]` anchor — keyed on a *specific* quote/claim/anchor to locate | `/wiki-trace "<quote \| [[page-slug#claim-id]]>"` |
+| **Gaps** | "what's missing from the wiki", "where is the wiki thin", "what should I capture next" — wiki-wide, no topic | `/wiki-query --template gaps` |
+| **Debate** | "biggest disagreement", "where do my sources disagree [about X]", "strongest debate on X" | `/wiki-query --template debate [X]` |
+| **Insight** | "what single idea ties X together", "key insight on X", "the one thing to know about X" | `/wiki-query --template insight X` |
 | **Coverage** | "summarize X", "what does the wiki know about X", "coverage of X" | `/wiki-summarize X` |
 | **Default** | a prose-synthesis question, or anything that matches nothing above | `/wiki-query <question>` |
 
 > **Provenance vs. Coverage — the discriminator is specificity.** Route to `/wiki-trace` only when the request names a *specific* claim, quoted span, or `[[page#claim-id]]` anchor to locate. A *topic-level* provenance question ("what sources cover X", "where does the wiki's info on X come from" with no specific quote) is **not** a trace — it's Coverage or Default, because trace resolves a single span, not a topic's source set. Extract the quote/anchor from the natural-language request and pass it verbatim to `/wiki-trace`.
+
+> **Template rows vs. Coverage: the discriminator is scope.** "What's thin *about X*" or "where do sources disagree, as an audit of X" is a one-topic audit, so it goes to Coverage (`/wiki-summarize X`). Gaps is wiki-wide only. Debate is for one argued disagreement, not a list of them. Topic-level `--format table` asks ("compare X and Y in a table") go to Default with `--format table` appended.
 
 ### 4. Resolve slugs + apply the three-class ambiguity policy
 Read queries are cheap and reversible, so the HITL bar is deliberately lower than for write operations — default-and-surface rather than interrogate. Handle ambiguity by *kind*:

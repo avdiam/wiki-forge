@@ -246,6 +246,14 @@ class TestCloseOverviewQueryAsk(unittest.TestCase):
         self.assertEqual(row["filed_as"], "my-answer")
         self.assertEqual(git(self.repo.root, "log", "-1", "--format=%s"), "query: telemetry")
 
+    def test_query_template_passthrough(self):
+        code, out = run_close(["query", "--wiki", str(self.repo.wiki), "--query", "debate",
+                               "--search-mode", "signals", "--template", "debate", "--format", "table"],
+                              "Pages consulted: [[a]]\nFiled as: Not filed\n<usage><duration_ms>1</duration_ms></usage>")
+        self.assertEqual(code, 0, out)
+        row = rows(self.repo.wiki, "query_log.jsonl")[-1]
+        self.assertEqual((row["search_mode"], row["template"], row["format"]), ("signals", "debate", "table"))
+
     def test_summarize_not_filed_and_ask(self):
         code, out = run_close(["summarize", "--wiki", str(self.repo.wiki), "--query", "topic",
                                "--search-mode", "hybrid", "--routed-from", "ask"],

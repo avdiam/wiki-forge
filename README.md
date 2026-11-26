@@ -119,6 +119,7 @@ it halts and asks you to discuss — that's paradigm-shifting material.
 
 ```bash
 /wiki-query What do we know about prompt caching techniques?
+/wiki-query --template gaps     # also: debate [topic], insight <topic>; add --format table for a cited table
 ```
 
 Every claim in the answer cites a wiki page via `[[wikilink]]`. If two
@@ -217,6 +218,7 @@ Pure stdlib Python (except search deps). Shipped in the plugin's `scripts/` dire
 | `ingest_commit.py` | The ingestor's write-phase close in one call: index regen, explicit-path commit with Created/Updated derived from git, log entry, verify/contradiction telemetry backfills, mechanical lint |
 | `fm_edit.py` | Line-preserving frontmatter edits across pages: add source, touch, confidence, tags/aliases, symmetric `contradicts:` edges, verify-clearing |
 | `page_outline.py` | Line ranges and sizes of the frontmatter and H2 sections of pages ≥ 20K chars, so `/wiki-ingest` and the ingestor read only the sections they touch |
+| `query_template_signals.py` | Ranked signal brief for `/wiki-query --template gaps` (heavily linked thin pages, thin categories, weak past queries) and `--template debate` (typed `contradicts:` pairs, contradiction-callout pages) |
 | `classify_candidates.py` | `/wiki-corroborate` + `/wiki-resolve-contradictions` per-item close: credibility-tier classify, filter, ordered block with already-cited marks, coverage gate, telemetry row; `close` stamps the batch's transcript cost |
 | `close_operation.py` | Closes every operation: parses the agent's report + `<usage>`, appends the telemetry row, commits it separately (never an amend), ticks the triage checkbox |
 | `parse_agent_usage.py` | Parses Agent `<usage>` blocks; enriches token counts, model and duration from the subagent transcript |

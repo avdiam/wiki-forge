@@ -47,12 +47,18 @@ Row schema:
       "cache_creation_input_tokens": null, "cache_read_input_tokens": null,
       "output_tokens": null, "tool_uses": null,
       "routed_to": null, "routed_from": null, "routing_clarifications": null,
+      "template": null, "format": null,
       "duration_ms": 8100
     }
 
 `search_mode` values: `"inline"` (Path A), `"hybrid" | "hybrid_zvec" |
 "bm25_only"` (Path B retrieval modes from `hybrid_search.py`),
-`"slug-anchored"` (`/wiki-summarize` Shape A), or `null` (graph rows).
+`"slug-anchored"` (`/wiki-summarize` Shape A), `"signals"` (a `/wiki-query
+--template gaps|debate` run read from `query_template_signals.py`, no hybrid
+search), or `null` (graph rows).
+
+`template` (`gaps` | `debate` | `insight`) and `format` (`table`) are set on a
+`/wiki-query` row run with `--template` / `--format`; null otherwise.
 
 On Path A (`search_mode: inline`) all six cost fields are `null` — no
 subagent dispatched, no `<usage>` reaches the caller; `duration_ms`
@@ -131,7 +137,10 @@ from _log_writer import (
 )
 
 
-VALID_SEARCH_MODES = {"inline", "hybrid", "hybrid_zvec", "bm25_only", "slug-anchored"}
+VALID_SEARCH_MODES = {"inline", "hybrid", "hybrid_zvec", "bm25_only", "slug-anchored", "signals"}
+# /wiki-query structured templates and output formats (s148); null = plain question / prose.
+VALID_TEMPLATES = {"gaps", "debate", "insight"}
+VALID_FORMATS = {"table"}
 VALID_QUERY_SKILLS = {"query", "graph", "summarize", "ask"}
 # /wiki-ask dispatch targets — the router never routes to itself.
 VALID_ROUTE_TARGETS = {"query", "graph", "summarize", "trace"}
@@ -221,6 +230,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=None,
         help="Count of clarifying questions the router asked (0 normally). Null on non-router rows.",
     )
+    p.add_argument("--template", default=None, choices=sorted(VALID_TEMPLATES),
+                   help="/wiki-query --template name; null for a plain question")
+    p.add_argument("--format", default=None, choices=sorted(VALID_FORMATS),
+                   help="/wiki-query --format value; null for prose")
     add_usage_json_arg(p)
     return p.parse_args(inject_usage_argv(argv))
 
@@ -246,6 +259,8 @@ def build_row(args: argparse.Namespace) -> dict:
         "routed_to": args.routed_to,
         "routed_from": args.routed_from,
         "routing_clarifications": args.routing_clarifications,
+        "template": args.template,
+        "format": args.format,
         "duration_ms": args.duration_ms,
     }
 

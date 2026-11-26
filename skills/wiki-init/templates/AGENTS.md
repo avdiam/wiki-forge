@@ -396,4 +396,4 @@ stale: false
 <Overall confidence and caveats>
 ```
 
-Coverage reports filed by `/wiki-summarize` extend this template with `subtype: coverage-report` and `coverage_anchor_slug:`; the librarian's survey-mode section documents them.
+Coverage reports filed by `/wiki-summarize` extend this template with `subtype: coverage-report` and `coverage_anchor_slug:`; the librarian's survey-mode section documents them. `/wiki-query --template` filings add `subtype: gap-report | debate | key-insight` (no extra fields); the wiki-query skill's `references/templates.md` documents them.

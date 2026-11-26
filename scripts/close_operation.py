@@ -397,6 +397,9 @@ def close_query(a, wiki: Path, text: str, warnings: list) -> dict:
         argv += ["--query-variations", a.query_variations]
     if a.routed_from:
         argv += ["--routed-from", a.routed_from]
+    for flag in ("template", "format"):
+        if getattr(a, flag, None):
+            argv += [f"--{flag}", getattr(a, flag)]
     argv += cost_argv(usage, a.duration_ms, warnings)
     ok = run_appender("append_query_log.py", argv, warnings)
     tcommit = commit_paths(wiki, [".meta/query_log.jsonl"], f"{a.op}: telemetry")
@@ -469,6 +472,8 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--filed-as", default=None, help="Synthesis slug; default parsed from the footer")
         sp.add_argument("--query-variations", default=None, help="JSON array string")
         sp.add_argument("--routed-from", choices=["ask"], default=None)
+        sp.add_argument("--template", choices=["gaps", "debate", "insight"], default=None)
+        sp.add_argument("--format", choices=["table"], default=None)
 
     sp = sub.add_parser("graph", help="/wiki-graph row (no model cost) + telemetry commit")
     common(sp, agent=False)

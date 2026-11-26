@@ -1,7 +1,7 @@
 ---
 name: wiki-query
 description: Answer a question using the wiki's compiled pages, with citations, and optionally save the synthesized answer as a permanent synthesis page. Runs search in the main session and conditionally dispatches to the wiki-librarian subagent for large wikis. Small wikis are handled inline. Use when the user runs /wiki-query, asks "what do we know about X", or poses any research question to the wiki.
-argument-hint: "<question>"
+argument-hint: "<question> | --template gaps|debate|insight [topic] [--format table]"
 ---
 
 # wiki-query (smart dispatcher)
@@ -18,6 +18,15 @@ Handles query answering with conditional dispatch. Runs page discovery
 ### 1. Validate input
 
 Expect a natural-language question. If empty, ask what the user wants to know.
+
+**Templates and formats (s148).** Two optional flags; parse them off the input first:
+- `--template <name>` picks a fixed question form; the rest of the input is the topic.
+  - `gaps`: wiki-wide, no topic.
+  - `debate`: topic optional.
+  - `insight`: topic required; if it's missing, ask for one.
+- `--format table` renders the answer as a cited table; it works with any question or template.
+
+The contract for both is in [`references/templates.md`](references/templates.md). Pass its absolute path to the librarian as `Template instructions:`, or follow it yourself on Path A. Retrieval changes only for `gaps` and `debate` (step 3a); `insight` and `--format` use the normal paths.
 
 ### 2. Locate the wiki
 
@@ -37,6 +46,36 @@ PYTHONPATH="${CLAUDE_PLUGIN_DATA}/pylib" python "${CLAUDE_PLUGIN_ROOT}/scripts/h
 ```
 
 This prints `INDEX_READABLE <tokens> <pages>` or `SEARCH_NEEDED <tokens> <pages>`.
+
+#### 3a. `--template gaps|debate`: signal brief (replaces the threshold branch)
+
+Hybrid search can't find what's missing or rank disagreements, so these two read their set from the wiki's structure instead. Skip the threshold check and Paths A/B and run:
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/query_template_signals.py" <wiki> gaps
+```
+
+- **debate, no topic:** run the same command with `debate` in place of `gaps`.
+- **debate with a topic:** first run step 2 of Path B (hybrid search on the topic, plus variations). Then run `query_template_signals.py <wiki> debate --slugs <comma-separated result slugs>`.
+
+Dispatch the librarian with the brief verbatim; it chooses the read set from the brief, per the template contract:
+
+```text
+Context for this run:
+- Question: <the template's question, e.g. "What is the strongest disagreement between my sources?" + topic if any>
+- Wiki root: <absolute path to wiki/>
+- Template: <gaps | debate>
+- Template instructions: <absolute path to references/templates.md>
+- Format: <table, or omit>
+
+Signal brief (from query_template_signals.py):
+<the JSON, verbatim>
+
+Pages to read (debate with a topic only, from hybrid search):
+- <path> — <title>
+```
+
+On a small wiki (Path A size), do the same inline: run the script, then follow the template contract yourself. Telemetry: `--search-mode signals` (debate with a topic: the hybrid mode it ran), and `--top-score` from the hybrid run or omitted.
 
 ---
 
@@ -103,6 +142,10 @@ Pages to read (from hybrid search — do NOT do your own search):
 Read these specific pages in full, synthesize an answer with [[wikilink]]
 citations and confidence notes, and offer to save as a synthesis page.
 ```
+
+With `--template insight` or `--format table`, add these lines after `Wiki root:` (in the fallback prompt below too):
+`Template: insight` (if set), `Format: table` (if set), and
+`Template instructions: <absolute path to references/templates.md>`.
 
 **If top score < 0.3** (weak search results — possible vocabulary mismatch):
 
@@ -203,6 +246,7 @@ python "${CLAUDE_PLUGIN_ROOT}/scripts/close_operation.py" query --wiki <wiki> \
 ```
 
 If this invocation was routed from `/wiki-ask`, add `--routed-from ask`.
+With `--template` or `--format`, add `--template <name>` / `--format table`.
 Telemetry is observational: report `warnings` briefly in the relay, but do
 NOT retry and do NOT fail the query.
 
@@ -222,3 +266,4 @@ Filed as: syntheses/<slug>.md   (or: Not filed)
 - The search script call is cheap (bash command) — always run it in main session
 - Librarian runs on Sonnet (cheaper; reading + synthesis is easier than ingestion)
 - If the subagent is unavailable, fall back to inline handling regardless of size
+- Templates change the read set (gaps, debate) and the answer shape, never the citation rules; the contract is `references/templates.md`

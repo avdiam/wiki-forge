@@ -122,6 +122,8 @@ class DirectRowTests(unittest.TestCase):
         self.assertIsNone(row["routed_to"])
         self.assertIsNone(row["routed_from"])
         self.assertIsNone(row["routing_clarifications"])
+        self.assertIsNone(row["template"])
+        self.assertIsNone(row["format"])
         self.assertIsNone(row["pages_skimmed"])
         self.assertIsNone(row["pages_promoted"])
 
@@ -135,6 +137,23 @@ class DirectRowTests(unittest.TestCase):
         row = _rows(wiki)[0]
         self.assertEqual(row["pages_skimmed"], ["b", "c"])
         self.assertEqual(row["pages_promoted"], [])
+
+
+class TemplateRowTests(unittest.TestCase):
+    """/wiki-query --template / --format (s148)."""
+
+    def test_template_signals_row(self):
+        wiki = _wiki()
+        rc = aql.main(["--wiki", str(wiki), "--query", "gaps", "--search-mode", "signals",
+                       "--template", "gaps", "--format", "table", "--duration-ms", "900"])
+        self.assertEqual(rc, 0)
+        row = _rows(wiki)[0]
+        self.assertEqual((row["search_mode"], row["template"], row["format"]), ("signals", "gaps", "table"))
+
+    def test_unknown_template_or_format_rejected(self):
+        for flag, bad in (("--template", "listicle"), ("--format", "slides")):
+            with self.assertRaises(SystemExit):
+                aql.parse_args(["--wiki", "w", "--query", "x", flag, bad, "--duration-ms", "1"])
 
 
 if __name__ == "__main__":

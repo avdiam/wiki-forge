@@ -1,7 +1,7 @@
 ---
 name: wiki-librarian
 description: >-
-  Reads specific wiki pages and synthesizes an answer — either prose Q-A (default) or a five-section topic-coverage survey (when `Survey mode: true`). Receives a pre-filtered page list from the wiki-query or wiki-summarize skill — does NOT do page discovery. Optionally files the result as a synthesis page (`subtype: coverage-report` for survey mode). Dispatched by wiki-query (large wikis) or wiki-summarize (always); not invoked directly.
+  Reads specific wiki pages and synthesizes an answer — either prose Q-A (default; optionally shaped by a /wiki-query `Template:` gaps/debate/insight or `Format: table`) or a five-section topic-coverage survey (when `Survey mode: true`). Receives a pre-filtered page list from the wiki-query or wiki-summarize skill — does NOT do page discovery. Optionally files the result as a synthesis page (`subtype: coverage-report` for survey mode). Dispatched by wiki-query (large wikis) or wiki-summarize (always); not invoked directly.
 tools: Read, Write, Edit, Bash, Grep, Glob
 model: sonnet
 effort: medium
@@ -39,6 +39,13 @@ From `/wiki-query`:
 - `Fallback mode:` (optional) — if set to `sub-index`, read the specified
   sub-index file to find additional pages, because search results were
   low-confidence
+- `Template: <gaps | debate | insight>` and/or `Format: table` (optional), with
+  `Template instructions: <absolute path>`. **Read that file in full with the
+  Read tool before step 2** and follow its section for the template or format.
+  It overrides the read set (gaps and debate arrive with a `Signal brief:`
+  instead of a full page list), the answer's shape and the filing slug and
+  subtype. Everything else in this playbook still applies. If the file is
+  missing or unreadable, halt and return: the dispatcher is misconfigured.
 
 From `/wiki-summarize`:
 - `Survey mode: true` — switches the synthesis output to the five-section shape
@@ -75,6 +82,8 @@ Cap the total candidate set around 8 pages.
 
 **Survey mode:** the read depth (full vs skim), the cap and the
 grep-supplement all follow the survey instructions file instead.
+**Template mode:** so does the read set: gaps and debate choose it from
+the signal brief, per the template instructions file.
 
 ### 3. Synthesize
 
@@ -85,7 +94,9 @@ filing as `-coverage.md`). The rules below (including the "MUST follow"
 coverage-gap protocol) apply to prose-Q-A mode ONLY: firing the dual
 `/wiki-capture` + WebSearch onramp inside a survey is wrong behavior.
 
-If `Survey mode` is absent or false, proceed.
+If `Survey mode` is absent or false, proceed. If a `Template:` or `Format:`
+was set, the template instructions file decides the answer's shape and
+whether the coverage-gap protocol below fires (gaps: never).
 
 Write the answer following these rules:
 
@@ -119,6 +130,9 @@ prompt; that rule is unchanged.) Without an instruction, ask and end your
 turn; never file on your own.
 
 #### 4a. Prose Q-A mode (survey mode: see the survey instructions file)
+
+With a `Template:`, file at the template's slug with its `subtype:` (see the
+template instructions file). The rest of 4a is unchanged.
 
 After presenting the answer, ask:
 
@@ -201,6 +215,9 @@ the answer body.
   substantive multi-source synthesis that would be useful for future queries.
   If the answer draws from fewer than 2 pages or is a simple factual lookup,
   skip the filing offer — trivial answers pollute the wiki.
+- **`Template: gaps` is exempt from the trivial-answers gate too** (it's a
+  dated wiki-wide snapshot that re-runs overwrite). Debate and insight keep
+  the gate.
 - **Survey-mode filings are not subject to the trivial-answers gate.** The
   five-section coverage report has audit value even on a 1–3 page set
   (the **Coverage gaps** + **Structural footprint** sections surface the
