@@ -121,6 +121,15 @@ class RegressionCheckTests(unittest.TestCase):
         reg = run_eval.regression_check(prior, "s1", "hybrid", 5, 55.0)
         self.assertEqual((reg["baseline_runs"], reg["median"], reg["flag"]), (1, 60.0, False))
 
+    def test_other_search_code_ignored(self):
+        prior = [dict(self._row(90.0), search_sha="old"), dict(self._row(60.0), search_sha="new")]
+        reg = run_eval.regression_check(prior, "s1", "hybrid", 5, 60.0, "new")
+        self.assertEqual((reg["baseline_runs"], reg["median"]), (1, 60.0))
+
+    def test_search_sha_is_stable(self):
+        self.assertEqual(run_eval.search_sha(), run_eval.search_sha())
+        self.assertNotEqual(run_eval.search_sha(), "unknown")
+
     def test_window_is_last_five(self):
         prior = [self._row(10.0)] * 3 + [self._row(90.0)] * 5
         self.assertEqual(run_eval.regression_check(prior, "s1", "hybrid", 5, 90.0)["median"], 90.0)

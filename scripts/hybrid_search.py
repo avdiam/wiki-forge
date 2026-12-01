@@ -27,6 +27,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import collections
 import json
 import math
@@ -62,8 +63,9 @@ _hb("module top: stdlib imports done")
 # aliases); 6000 tokens ≈ ~90 pages of index before SEARCH_NEEDED trips.
 INDEX_TOKEN_THRESHOLD = 6000
 
-# Max chars of page body to include in search corpus (title + summary
-# are always included in full). 2000 chars covers most Evidence sections.
+# Max chars of page body (after the frontmatter) to include in the search
+# corpus; title + summary are always included in full. Eval (s151): 1000
+# and 4000 both scored below 2000.
 MAX_BODY_CHARS = 2000
 
 # --------------------------------------------------------------------------
@@ -325,6 +327,41 @@ def _save_cache(wiki_root: Path, cache: dict, current_paths: set[str]) -> None:
     cache_path.write_text(json.dumps(pruned), encoding="utf-8")
 
 
+def _text_hash(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _cached_embeddings(
+    corpus: list[str], metadata: list[dict], wiki_root: Path, tokenizer, session
+) -> list[list[float]]:
+    """Return one embedding per doc, re-embedding only what changed.
+
+    A cache entry is valid when both the page mtime and a hash of the
+    embedded doc text match, so a change to how doc text is built (see
+    `build_doc_text`) invalidates every affected entry, not only edited pages.
+    Entries written before the hash existed lack `text_hash` and re-embed once.
+    """
+    current_paths = {m["path"] for m in metadata}
+    cache = _load_cache(wiki_root)
+    cache_updated = False
+    embeddings: list[list[float]] = []
+    for i, meta in enumerate(metadata):
+        key = meta["path"]
+        th = _text_hash(corpus[i])
+        cached = cache.get(key)
+        if (cached and abs(cached.get("mtime", 0) - meta["mtime"]) < 0.01
+                and cached.get("text_hash") == th):
+            embeddings.append(cached["embedding"])
+        else:
+            emb = _embed([corpus[i]], tokenizer, session)[0].tolist()
+            cache[key] = {"mtime": meta["mtime"], "text_hash": th, "embedding": emb}
+            cache_updated = True
+            embeddings.append(emb)
+    if cache_updated:
+        _save_cache(wiki_root, cache, current_paths)
+    return embeddings
+
+
 # --------------------------------------------------------------------------
 # zvec vector index (optional — fast ANN for large wikis)
 # --------------------------------------------------------------------------
@@ -344,7 +381,7 @@ def _zvec_search(
 ) -> list[int]:
     """Use zvec for ANN search. Rebuilds index from cached embeddings.
 
-    Embedding computation (the expensive part) uses the mtime cache shared
+    Embedding computation (the expensive part) uses the mtime + text-hash cache shared
     with the brute-force path. The zvec index itself is rebuilt each query
     from pre-computed embeddings — this is fast (sub-ms for 2000 pages)
     and avoids sync issues with zvec's persistent state.
@@ -356,24 +393,7 @@ def _zvec_search(
     zvec_path = _get_zvec_path(wiki_root)
     dim = query_embedding.shape[1]
 
-    current_paths = {m["path"] for m in metadata}
-    cache = _load_cache(wiki_root)
-    cache_updated = False
-    embeddings: list[list[float]] = []
-
-    for i, meta in enumerate(metadata):
-        page_path = meta["path"]
-        cached = cache.get(page_path)
-        if cached and abs(cached.get("mtime", 0) - meta["mtime"]) < 0.01:
-            embeddings.append(cached["embedding"])
-        else:
-            emb = _embed([corpus[i]], tokenizer, session)[0].tolist()
-            cache[page_path] = {"mtime": meta["mtime"], "embedding": emb}
-            cache_updated = True
-            embeddings.append(emb)
-
-    if cache_updated:
-        _save_cache(wiki_root, cache, current_paths)
+    embeddings = _cached_embeddings(corpus, metadata, wiki_root, tokenizer, session)
 
     if zvec_path.exists():
         shutil.rmtree(zvec_path, ignore_errors=True)
@@ -418,24 +438,7 @@ def _bruteforce_search(
 
     Returns ranked list of doc indices (best first).
     """
-    current_paths = {m["path"] for m in metadata}
-    cache = _load_cache(wiki_root)
-    corpus_embeddings = []
-    cache_updated = False
-
-    for i, meta in enumerate(metadata):
-        cache_key = meta["path"]
-        cached = cache.get(cache_key)
-        if cached and abs(cached.get("mtime", 0) - meta["mtime"]) < 0.01:
-            corpus_embeddings.append(cached["embedding"])
-        else:
-            emb = _embed([corpus[i]], tokenizer, session)[0].tolist()
-            corpus_embeddings.append(emb)
-            cache[cache_key] = {"mtime": meta["mtime"], "embedding": emb}
-            cache_updated = True
-
-    if cache_updated:
-        _save_cache(wiki_root, cache, current_paths)
+    corpus_embeddings = _cached_embeddings(corpus, metadata, wiki_root, tokenizer, session)
 
     corpus_emb_np = np.array(corpus_embeddings, dtype=np.float32)
     similarities = _cosine_similarity(query_embedding, corpus_emb_np)
@@ -448,6 +451,41 @@ def _bruteforce_search(
 
 from constants import PAGE_TYPES
 from frontmatter import parse_frontmatter as _parse_frontmatter
+
+
+def _page_body(text: str) -> str:
+    """The page text after its frontmatter block (same delimiter rule as
+    `frontmatter.parse_frontmatter`); the whole text if there is none."""
+    if not text.startswith("---"):
+        return text
+    end = text.find("\n---", 3)
+    if end == -1:
+        return text
+    nl = text.find("\n", end + 4)
+    return text[nl + 1:] if nl != -1 else ""
+
+
+def build_doc_text(fm: dict, text: str, slug: str) -> str:
+    """Build the text a page is indexed under (BM25 and embedding).
+
+    Title (twice), summary, tags and aliases, then the opening of the page
+    body. Two choices are scored by the eval benchmark (s151):
+    - The body slice skips the frontmatter. Hub pages carry 5-7K chars of
+      `sources:` paths, so a raw `text[:2000]` slice indexed file paths and
+      no prose for every hub.
+    - The title is repeated as a cheap field boost, so a page whose title
+      names the query (an entity, a concept) beats sources that only mention it.
+    Module-level so eval sweeps can swap it; any change here re-embeds the
+    affected pages via the text-hash cache check.
+    """
+    title = fm.get("title") or slug
+    summary = fm.get("summary") or ""
+    tags = fm.get("tags") or []
+    aliases = fm.get("aliases") or []
+    tag_str = " ".join(str(t) for t in tags if t)
+    alias_str = " ".join(str(a) for a in aliases if a)
+    body = _page_body(text)[:MAX_BODY_CHARS]
+    return f"{title}. {title}. {summary}. {tag_str} {alias_str} {body}".replace("\n", " ")
 
 
 def load_pages(wiki_root: Path) -> tuple[list[str], list[dict]]:
@@ -477,11 +515,7 @@ def load_pages(wiki_root: Path) -> tuple[list[str], list[dict]]:
 
             title = fm.get("title") or md_file.stem
             summary = fm.get("summary") or ""
-            tags = fm.get("tags") or []
-            aliases = fm.get("aliases") or []
-            tag_str = " ".join(str(t) for t in tags if t)
-            alias_str = " ".join(str(a) for a in aliases if a)
-            doc_text = f"{title}. {summary}. {tag_str} {alias_str} {text[:MAX_BODY_CHARS]}".replace("\n", " ")
+            doc_text = build_doc_text(fm, text, md_file.stem)
 
             corpus.append(doc_text)
             metadata.append({

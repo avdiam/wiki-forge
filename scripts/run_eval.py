@@ -6,7 +6,8 @@ K. The runner replays every question through the production search path
 (`hybrid_search.search()`, original query + stored variations, RRF-fused),
 scores recall@K, recall@10, hit@K and MRR, and appends one row to
 `<wiki>/.meta/eval_log.jsonl`. A drop of >= 10 points in recall@K against the
-rolling median of earlier runs on the *same* benchmark content is flagged.
+rolling median of earlier runs on the *same* benchmark content and search
+code (`search_sha`, a fingerprint of hybrid_search.py) is flagged.
 
 Benchmark: `<wiki>/.eval/benchmark.jsonl`, one JSON object per line:
     {"id": "q01", "query": "...", "variations": ["...", "..."],
@@ -98,6 +99,21 @@ def benchmark_sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
 
 
+def search_sha() -> str:
+    """Fingerprint of the search code (hybrid_search.py bytes, EOL-normalized).
+
+    The regression baseline only compares runs on the same search code: the
+    check exists to catch drift from wiki growth, while a search change is
+    judged by its own before/after runs.
+    """
+    src = Path(__file__).resolve().parent / "hybrid_search.py"
+    try:
+        data = src.read_bytes().replace(b"\r\n", b"\n")
+    except OSError:
+        return "unknown"
+    return hashlib.sha256(data).hexdigest()[:12]
+
+
 def page_slugs(wiki_root: Path) -> set[str]:
     pages = wiki_root / "pages"
     return {p.stem for p in pages.rglob("*.md")} if pages.is_dir() else set()
@@ -167,11 +183,14 @@ def by_category(rows: list[dict], scored: list[dict]) -> dict:
     }
 
 
-def regression_check(prior: list[dict], sha: str, mode: str, top_k: int, current: float | None) -> dict:
-    """Compare against the rolling median of comparable prior rows."""
+def regression_check(prior: list[dict], sha: str, mode: str, top_k: int, current: float | None,
+                     code_sha: str | None = None) -> dict:
+    """Compare against the rolling median of comparable prior rows: same
+    benchmark content, search code, mode, K, and variations on."""
     comparable = [
         r for r in prior
         if r.get("benchmark_sha") == sha and r.get("search_mode") == mode
+        and r.get("search_sha") == code_sha
         and r.get("top_k") == top_k and r.get("variations", True) is True
         and isinstance(r.get("recall_at_k"), (int, float))
     ][-BASELINE_WINDOW:]
@@ -245,7 +264,8 @@ def run(args: argparse.Namespace) -> int:
     metrics = aggregate(scored)
     sha = benchmark_sha(bpath)
     log_path = wiki_root / ".meta" / "eval_log.jsonl"
-    reg = regression_check(load_log(log_path), sha, mode, args.top_k, metrics["recall_at_k"]) \
+    code_sha = search_sha()
+    reg = regression_check(load_log(log_path), sha, mode, args.top_k, metrics["recall_at_k"], code_sha) \
         if not args.no_variations else {"baseline_runs": 0, "median": None, "delta": None, "flag": False}
     stale = sorted({f"{q['id']}:{s}" for q in scored for s in q["stale"]})
     misses = [q["id"] for q in scored if q["scored"] and q["hit_k"] == 0.0]
@@ -254,6 +274,7 @@ def run(args: argparse.Namespace) -> int:
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "commit": git_head(wiki_root),
         "benchmark_sha": sha,
+        "search_sha": code_sha,
         "search_mode": mode,
         "dense_backend": backend,
         "corpus_size": corpus,
@@ -295,7 +316,7 @@ def run(args: argparse.Namespace) -> int:
         f"hit@{args.top_k} {metrics['hit_at_k']}  MRR {metrics['mrr']}"
     )
     if reg["median"] is None:
-        print(f"Baseline: none comparable yet ({'new benchmark or mode' if logged else 'not logged'})")
+        print("Baseline: none comparable yet (new benchmark, search code or mode)")
     else:
         verdict = "REGRESSION" if reg["flag"] else "ok"
         print(f"Baseline: median {reg['median']} over {reg['baseline_runs']} runs, delta {reg['delta']:+} — {verdict}")
