@@ -213,6 +213,7 @@ Pure stdlib Python (except search deps). Shipped in the plugin's `scripts/` dire
 | `lint_wiki.py` | Mechanical checks: orphans, broken links, stale, confidence, drift, broken sources |
 | `graph_analyzer.py` | Wikilink topology: hubs, sinks, orphans, connected components |
 | `hybrid_search.py` | BM25 + ONNX semantic + RRF fusion with tag/alias boosting |
+| `run_eval.py` | Retrieval eval: replays `.eval/benchmark.jsonl` (labeled questions) through `hybrid_search.py`, scores recall@5 / MRR, appends `.meta/eval_log.jsonl`, flags a ≥ 10-point drop; chained from `/wiki-lint` |
 | `ingest_source.py` | Source pre-processing: title extraction, word count, merge detection |
 | `ingest_preflight.py` | All `/wiki-ingest` pre-flight checks in one call: exclusion rule, filename normalization, brief, hash dedup, pre-screen, secret scan, model pick, triage lookup |
 | `ingest_commit.py` | The ingestor's write-phase close in one call: index regen, explicit-path commit with Created/Updated derived from git, log entry, verify/contradiction telemetry backfills, mechanical lint |

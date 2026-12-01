@@ -577,6 +577,12 @@ def reciprocal_rank_fusion(
 # Threshold check
 # --------------------------------------------------------------------------
 
+# Hub dampening: every fused score is divided by (1 + alpha * inbound_links)
+# so high-inbound hubs don't dominate narrow queries. Module-level so
+# run_eval.py sweeps can patch it; tune it against the eval benchmark.
+HUB_DAMPENING_ALPHA = 0.0
+
+
 def check_threshold(wiki_root: Path) -> tuple[str, int, int]:
     """Check if index is small enough for direct LLM reading.
 
@@ -742,7 +748,7 @@ def search(
         rrf_scores = {i: bm25_scores_per_query[0][i] for i in range(len(corpus))}
 
     # Apply hub dampening and sort by score descending
-    alpha = 0.05
+    alpha = HUB_DAMPENING_ALPHA
     dampened_scores = {}
     for doc_id, score in rrf_scores.items():
         slug = metadata[doc_id]["slug"]
@@ -812,7 +818,7 @@ def search(
         inbound_links.get(metadata[rank0_doc_id]["slug"], 0)
         if rank0_doc_id is not None else 0
     )
-    rank0_dampening = 1.0 + alpha * rank0_links  # same alpha as line 671
+    rank0_dampening = 1.0 + alpha * rank0_links  # same alpha as the dampening pass
     if has_dense:
         # Hybrid (Phase 1 + Phase 2): a doc that's rank-0 in both BM25
         # and dense for ALL N variations sums to 4.0/(k+1). The /N in the

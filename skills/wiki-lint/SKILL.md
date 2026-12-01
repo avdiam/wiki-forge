@@ -76,9 +76,35 @@ Output is one JSON line: `row`, `log_entry`, `fix_commit`, `telemetry_commit`,
 `verdict`, `ingest_count`, `usage`, `warnings`. Report `warnings` in one line;
 never retry.
 
+### 5. Retrieval eval (when a benchmark exists)
+
+Skip this step if `<wiki>/.eval/benchmark.jsonl` doesn't exist. Otherwise,
+after the lint telemetry has its own commit, run the retrieval eval in the
+main session. It is deterministic: no model call, about a minute.
+
+```bash
+PYTHONPATH="${CLAUDE_PLUGIN_DATA}/pylib" python "${CLAUDE_PLUGIN_ROOT}/scripts/run_eval.py" <wiki>
+```
+
+- **Exit 2** means search fell back to BM25 (the `PYTHONPATH` prefix is
+  missing or the semantic deps aren't installed). Report it in one line and
+  skip; never pass `--allow-bm25` here, since a BM25 row would read as a
+  regression.
+- **Relay** in one or two lines: recall@5, MRR, the delta against the
+  baseline median, any `MISS` ids. Put a `REGRESSION` verdict (recall@5 down
+  ≥ 10 points against the rolling median of comparable runs) at the top of
+  the relay, together with the missed ids.
+- **Stale labels** (an expected slug no longer exists after a rename or
+  merge) are not scored. List them so the user can fix the benchmark.
+- **Commit the row** on its own:
+  ```bash
+  git add <wiki>/.meta/eval_log.jsonl
+  git commit -m "eval: recall@5 <R> MRR <M> at ingest #<N>"
+  ```
+
 ### 6. Chain to /wiki-overview --soft (when due)
 
-After the lint telemetry has its own commit (step 5), check whether the
+After the lint telemetry and eval rows have their own commits, check whether the
 overview is due for a soft refresh. The soft-refresh cadence is every 10
 ingests, aligned with the lint cadence.
 
