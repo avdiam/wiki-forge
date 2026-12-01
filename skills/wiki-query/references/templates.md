@@ -38,8 +38,10 @@ Group related signals into one gap: three thin pages on the same subtopic are on
 *"What is the strongest disagreement between my sources?"*, with an optional topic.
 
 **Read set.** The dispatch carries the `query_template_signals.py debate` brief: `typed_pairs` (typed `contradicts:` pairs, callout-bearing first) and `callout_pages` (pages carrying a `Contradiction Detected` callout).
-- **No topic:** the brief is wiki-wide. Pick the strongest disagreement: the one with the most linked pages behind it, both sides sourced, and still unresolved. Read both sides in full, plus the source pages each side cites (cap ~8 pages).
+- **No topic:** the brief is wiki-wide. Pick the strongest disagreement: the one with the most linked pages behind it, both sides sourced, and still unresolved.
 - **With a topic:** the dispatch also lists the hybrid-search pages, and the brief is scoped to them. If the brief has no pair or callout, look for a *soft* disagreement in the read pages: two sources that recommend different things, or frame the topic in incompatible ways. If there's none, say so plainly and stop. Don't manufacture a debate.
+
+**Per-position reads (both modes, required before writing).** Read the page that carries the disagreement; a large hub may be read in sections around the callout. Then read **each position's own `pages/sources/` page in full**, meaning the source page its claims come from, not another page's summary of it. Add further cited sources up to ~8 pages in total. A position you know only through another page is secondhand: read its source page, or, if it has none, mark that position's section `(secondhand: via [[page]])`. One position read firsthand and the other secondhand is not a steelman.
 
 **Shape.**
 ```markdown
@@ -95,4 +97,8 @@ Filing is unchanged. The filed page holds the table, and its frontmatter gains n
 
 ## Filing details (all templates)
 
-Use the synthesis template from AGENTS.md and add `subtype: <gap-report | debate | key-insight>` after `type: synthesis`. Then follow the playbook's step 4a exactly (index, commit, log), with the template's slug in place of the question slug.
+Use the synthesis template from AGENTS.md and add `subtype: <gap-report | debate | key-insight>` after `type: synthesis`.
+
+**Category:** Read `<wiki>/CATEGORIES.md` and pick `category:` by the answer's subject. Don't copy it from neighboring syntheses or from the pages read. For a debate or key insight, the subject is its topic. A gap report spans the wiki, so its subject is the wiki itself: use the category that covers knowledge management or the LLM-wiki method if the list has one, and otherwise the category of the top-ranked gap.
+
+Then follow the playbook's step 4a exactly (index, commit, log), with the template's slug in place of the question slug.

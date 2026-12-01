@@ -83,7 +83,8 @@ Cap the total candidate set around 8 pages.
 **Survey mode:** the read depth (full vs skim), the cap and the
 grep-supplement all follow the survey instructions file instead.
 **Template mode:** so does the read set: gaps and debate choose it from
-the signal brief, per the template instructions file.
+the signal brief, per the template instructions file. Debate requires each
+position's own source page read in full before you write.
 
 ### 3. Synthesize
 
