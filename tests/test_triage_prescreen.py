@@ -40,6 +40,12 @@ BODY = ("Claude Code agents use hooks, skills, memory and the context window "
         "to run an agent harness over a codebase. ") * 20
 
 
+# A settled wiki's vocabulary: at least pre_screen.MIN_WIKI_VOCAB (25) distinct
+# tags, so the domain floor applies. The cold-start tests use an empty wiki.
+VOCAB = ["claude-code", "hooks", "agent-harness", "memory", "context-window"] + [
+    f"topic-{i}" for i in range(25)]
+
+
 def _clip(title: str, tags: str | None = None, body: str = BODY) -> str:
     fm = [f'title: "{title}"', 'url: "https://medium.com/@x/y-123abc"',
           'author:\n  - "[[Some Author]]"', "published: 2026-10-22"]
@@ -58,7 +64,7 @@ class _Repo:
         (self.vault / ".skipped").mkdir()
         (self.wiki / "pages" / "indexes").mkdir()
         (self.wiki / "pages" / "indexes" / "index-concepts.md").write_text(
-            "tags: [claude-code, hooks, agent-harness, memory, context-window]\n", encoding="utf-8")
+            "tags: [" + ", ".join(VOCAB) + "]\n", encoding="utf-8")
 
     def clip(self, name: str, text: str) -> Path:
         p = self.vault / "Clippings" / name
@@ -94,6 +100,44 @@ class TestPreScreenTagless(unittest.TestCase):
         p = self.r.clip("2026-10-22-y.md", _clip("Y", body=BODY + " Use code SAVE20 for a discount."))
         res = pre_screen(self.r.wiki, p, self.r.vault)
         self.assertEqual(res["verdict"], "warn")
+
+
+class TestPreScreenColdStart(unittest.TestCase):
+    """A new wiki has no tag vocabulary; the domain floor must not auto-skip
+    every source as off-domain (s152)."""
+
+    SOURDOUGH = "Sourdough hydration changes crumb structure and oven spring. " * 20
+
+    def setUp(self):
+        self.r = _Repo()
+        (self.r.wiki / "pages" / "indexes" / "index-concepts.md").unlink()
+
+    def tearDown(self):
+        self.r.tmp.cleanup()
+
+    def test_empty_wiki_does_not_auto_skip(self):
+        p = self.r.clip("2026-12-01-sourdough.md", _clip("Sourdough", body=self.SOURDOUGH))
+        res = pre_screen(self.r.wiki, p, self.r.vault)
+        self.assertEqual(res["verdict"], "pass", res["reasons"])
+        self.assertEqual(res["domain_check"], "skipped-cold-start")
+        self.assertEqual(res["wiki_vocab_size"], 0)
+        self.assertTrue(any("Domain check skipped" in r for r in res["reasons"]))
+
+    def test_tagged_source_not_warned_on_empty_wiki(self):
+        p = self.r.clip("2026-12-01-x.md", _clip("X", tags="gardening"))
+        self.assertEqual(pre_screen(self.r.wiki, p, self.r.vault)["verdict"], "pass")
+
+    def test_promo_still_flags_on_empty_wiki(self):
+        p = self.r.clip("2026-12-01-ad.md", _clip("Ad", body=BODY + " Use code SAVE20 for a discount."))
+        self.assertEqual(pre_screen(self.r.wiki, p, self.r.vault)["verdict"], "warn")
+
+    def test_settled_wiki_applies_domain_floor(self):
+        (self.r.wiki / "pages" / "indexes" / "index-concepts.md").write_text(
+            "tags: [" + ", ".join(VOCAB) + "]\n", encoding="utf-8")
+        p = self.r.clip("2026-12-01-sourdough.md", _clip("Sourdough", body=self.SOURDOUGH))
+        res = pre_screen(self.r.wiki, p, self.r.vault)
+        self.assertEqual(res["domain_check"], "applied")
+        self.assertEqual(res["verdict"], "auto-skip", res["reasons"])
 
 
 class TestTriageBacklogMatcher(unittest.TestCase):

@@ -36,6 +36,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from frontmatter import parse_frontmatter
 
 
+# Cold-start guard: the domain floor compares a source against the wiki's own
+# tag vocabulary, so a new wiki (no pages, no tags) scored every source 0% and
+# auto-skipped it as off-domain. Below this many distinct tags the off-domain
+# auto-skip is suspended and relevance is left to the /wiki-ingest takeaway
+# pass. Promo, quality and watchlist checks still run.
+MIN_WIKI_VOCAB = 25
+
+
 def extract_wiki_tags(wiki_root: Path) -> set[str]:
     """Extract all unique tags from wiki index files."""
     tags: set[str] = set()
@@ -198,8 +206,15 @@ def pre_screen(wiki_root: Path, source_path: Path, vault_root: Path | None = Non
     reasons = []
     verdict = "pass"
 
-    # Auto-skip: zero tag overlap AND low domain score
-    if len(tag_overlap) == 0 and domain_score < 0.05:
+    cold_start = len(wiki_tags) < MIN_WIKI_VOCAB
+    if cold_start:
+        reasons.append(
+            f"Domain check skipped: the wiki has {len(wiki_tags)} distinct tags "
+            f"(< {MIN_WIKI_VOCAB}), too few to judge relevance. Decide at the takeaway pass."
+        )
+
+    # Auto-skip: zero tag overlap AND low domain score (needs a vocabulary)
+    if not cold_start and len(tag_overlap) == 0 and domain_score < 0.05:
         verdict = "auto-skip"
         reasons.append(
             f"No source_tags overlap with wiki vocabulary and domain keyword "
@@ -217,7 +232,8 @@ def pre_screen(wiki_root: Path, source_path: Path, vault_root: Path | None = Non
     # Warn: the source HAS tags but none overlap the wiki vocabulary. A tag-less
     # source (the Obsidian Chrome extension norm) has nothing to compare, so it
     # isn't warned here — see the module docstring.
-    if verdict == "pass" and source_tags and len(tag_overlap) == 0 and domain_score >= 0.05:
+    if (verdict == "pass" and not cold_start and source_tags and len(tag_overlap) == 0
+            and domain_score >= 0.05):
         verdict = "warn"
         reasons.append(
             f"No source_tags overlap with wiki vocabulary, but some domain "
@@ -276,6 +292,8 @@ def pre_screen(wiki_root: Path, source_path: Path, vault_root: Path | None = Non
         "tag_overlap": sorted(tag_overlap),
         "tag_overlap_count": len(tag_overlap),
         "domain_score": round(domain_score, 3),
+        "domain_check": "skipped-cold-start" if cold_start else "applied",
+        "wiki_vocab_size": len(wiki_tags),
         "promo_signals": promo_count,
         "body_words_sampled": len(body_words),
     }
