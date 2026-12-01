@@ -130,10 +130,10 @@ def load_index_urls(vault_root: Path) -> dict[str, str]:
     return out
 
 
-def classify_urls(urls: list[str], vault_root: Path) -> dict:
+def classify_urls(urls: list[str], vault_root: Path, wiki_root: Path | None = None) -> dict:
     """Sort URLs into the four buckets. No network I/O — domain match only."""
     index_urls = load_index_urls(vault_root)
-    head_preserving, auth_required = epm._load_lists()
+    head_preserving, auth_required = epm._load_lists(wiki_root)
 
     buckets = {
         "fetchable": [],
@@ -220,6 +220,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("url_file", help="Text file of URLs, one per line (full-line # comments allowed)")
     parser.add_argument("--vault", default="vault", help="Path to vault root (default: vault)")
+    parser.add_argument("--wiki", default=None,
+                        help="Wiki root whose domain profile classifies the URLs (default: discover ./wiki)")
     parser.add_argument("--json", action="store_true", help="Emit JSON instead of the human-readable report")
     args = parser.parse_args()
 
@@ -229,7 +231,7 @@ def main() -> int:
         return 2
 
     urls = parse_url_file(url_path)
-    buckets = classify_urls(urls, Path(args.vault))
+    buckets = classify_urls(urls, Path(args.vault), Path(args.wiki) if args.wiki else None)
     report = build_report(args.url_file, urls, buckets)
 
     if args.json:

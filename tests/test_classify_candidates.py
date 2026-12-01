@@ -65,7 +65,7 @@ class ClassifyCandidatesTests(unittest.TestCase):
             (self.wiki / "pages" / "entities" / f"{slug}.md").write_text(
                 ENTITY.format(title=slug, other=other, date=date), encoding="utf-8")
         self._orig = cc._load_credibility_lists
-        cc._load_credibility_lists = lambda: TIERS
+        cc._load_credibility_lists = lambda *a, **k: TIERS
 
     def tearDown(self):
         cc._load_credibility_lists = self._orig

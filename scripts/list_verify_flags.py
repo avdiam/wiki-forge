@@ -7,7 +7,7 @@ filter to pages whose frontmatter has `verify: true` (mirrors lint_wiki.py's
 callout text; classify each into a remediation bucket per the
 2026-05-08 queue audit:
 
-    A — pure bio thinness          (entity + category=ai-practitioners)
+    A — pure bio thinness          (entity + category=<profile person_category>)
     B — entity with specific claims (entity + other category)
     C — concept/comparison/synthesis
 
@@ -61,10 +61,20 @@ if hasattr(sys.stdout, "reconfigure"):
 
 sys.path.insert(0, str(Path(__file__).parent))
 from frontmatter import parse_frontmatter  # noqa: E402
+import domain_config  # noqa: E402
 
 # Page types in scope. Source pages excluded — Bucket D in design § 2.
 SCOPED_DIRS = ("concepts", "entities", "comparisons", "syntheses")
-PRACTITIONER_CATEGORY = "ai-practitioners"
+# Bucket A's person category comes from the wiki's domain profile
+# (`person_category`: "ai-practitioners" in the ai-tech profile, "people" in generic).
+PRACTITIONER_CATEGORY = "ai-practitioners"  # legacy default when no profile resolves
+
+
+def person_category(wiki_root: Path | None) -> str:
+    try:
+        return domain_config.resolve(wiki_root, discover=False)["person_category"].strip().lower()
+    except (domain_config.DomainConfigError, OSError, ValueError):
+        return PRACTITIONER_CATEGORY
 
 # Callout pattern: "needs verification: <text...>" preceded by an optional
 # warning prefix. Tolerant of three observed shapes:
@@ -84,11 +94,11 @@ def _slug_from_path(path: Path, wiki_root: Path) -> str:
     return path.stem
 
 
-def _bucket(page_type: str, category: str | None) -> str:
+def _bucket(page_type: str, category: str | None, person_cat: str = PRACTITIONER_CATEGORY) -> str:
     if page_type in {"concept", "comparison", "synthesis"}:
         return "C"
     if page_type == "entity":
-        if (category or "").strip().lower() == PRACTITIONER_CATEGORY:
+        if (category or "").strip().lower() == person_cat:
             return "A"
         return "B"
     # Defensive — should not happen given SCOPED_DIRS filter
@@ -108,6 +118,7 @@ def _extract_callout(body: str) -> str | None:
 def _read_pages(wiki_root: Path) -> list[dict]:
     """Walk SCOPED_DIRS and return one dict per `verify: true` page."""
     out: list[dict] = []
+    person_cat = person_category(wiki_root)
     for sub in SCOPED_DIRS:
         d = wiki_root / "pages" / sub
         if not d.is_dir():
@@ -129,7 +140,7 @@ def _read_pages(wiki_root: Path) -> list[dict]:
                 "page_slug": _slug_from_path(p, wiki_root),
                 "page_path": p.relative_to(wiki_root.parent).as_posix(),
                 "page_type": fm.get("type") or sub.rstrip("s"),
-                "page_bucket": _bucket(fm.get("type") or sub.rstrip("s"), fm.get("category")),
+                "page_bucket": _bucket(fm.get("type") or sub.rstrip("s"), fm.get("category"), person_cat),
                 "callout_text": _extract_callout(body),
                 "sources_count": len(sources) if isinstance(sources, list) else 0,
                 "confidence": fm.get("confidence"),

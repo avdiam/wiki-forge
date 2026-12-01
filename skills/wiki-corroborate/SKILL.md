@@ -13,7 +13,7 @@ schema flags single-source / unsourced claims with `verify: true` + an inline
 counter). This skill closes the friction-to-find-a-corroborating-source loop:
 for each flagged page it builds a WebSearch prompt biased to the page's
 remediation bucket and tier preferences, classifies the returned URLs against
-`url_classifier_lists.json`'s credibility tiers, and prints a per-flag block of
+the wiki's domain-profile credibility tiers (`domain_config.py`), and prints a per-flag block of
 candidates the user can capture via `/wiki-capture`.
 
 **The skill never bypasses HITL.** It identifies, surfaces candidates, and
@@ -102,7 +102,7 @@ For each flag in `returned`:
 
 Three bucket-specific prompt shapes. Pick by `page_bucket`:
 
-**Bucket A — entity bio thinness (`category: ai-practitioners`):**
+**Bucket A — entity bio thinness (the domain profile's `person_category`, `ai-practitioners` in this wiki's `ai-tech` profile):**
 
 ```
 Find authoritative biographical sources for <page-title>. Bias toward, in order:
@@ -175,7 +175,7 @@ The script, so you don't do it by hand:
 
 - **Reads the flag** (path, confidence, sources count, bucket, callout) from
   the same code as `list_verify_flags.py`.
-- **Classifies** each URL against `url_classifier_lists.json`
+- **Classifies** each URL against the domain profile's credibility tiers
   (`tier_1 | tier_2 | tier_3 | denylist | unclassified`), **drops**
   `denylist` always and `tier_3` unless `--include-tier-3`, and **orders**
   tier_1 → tier_2 → tier_3 → unclassified.
@@ -217,14 +217,16 @@ preserved, e.g. `github.com/anthropic`, `linkedin.com/in/<user>`):
 2. Prompt: `tier? (1 / 2 / 3 / denylist / skip)`.
 3. Collect the user's choice verbatim; never assume.
 
-Then write the accepted entries to the plugin's canonical
-`${CLAUDE_PLUGIN_ROOT}/scripts/url_classifier_lists.json` (locate via Glob
-`**/scripts/url_classifier_lists.json` for the Edit) in one atomic edit:
-tier_1 / tier_2 / tier_3 into the matching seed list, `denylist` into the
-denylist; `skip` is not persisted and re-surfaces next time. Commit with:
+Then record each accepted entry in the wiki's domain profile, one command
+per entry: `python ${CLAUDE_PLUGIN_ROOT}/scripts/domain_config.py add --wiki wiki
+<key> <entry>`, with `<key>` = `credibility_tier_1` / `credibility_tier_2` /
+`credibility_tier_3` / `credibility_denylist`. It writes
+`wiki/.meta/domain-config.json` (never the plugin folder, so additions survive
+plugin updates); `skip` is not persisted and re-surfaces next time. Commit
+`wiki/.meta/domain-config.json` with:
 
 ```text
-telemetry: extend url_classifier_lists.json — <N> domains from <page_slug> coverage gate
+telemetry: extend domain profile — <N> domains from <page_slug> coverage gate
 ```
 
 **On `N`, silence or an ambiguous reply:** continue the loop. The per-line
@@ -309,8 +311,8 @@ HITL-mandatory and lives at the ingestor's gate.
   thin — `--include-tier-3` is the explicit user opt-in.
 - **Cascade-update on user confirmation.** When an `unclassified` candidate is
   the right one (vendor docs we don't have on the list yet), the user can
-  confirm the proposed tier; update the plugin's canonical `${CLAUDE_PLUGIN_ROOT}/scripts/url_classifier_lists.json`
-  on the next operation. Lists never grow silently — every addition is
+  confirm the proposed tier; record it with `domain_config.py add` (it lands
+  in `wiki/.meta/domain-config.json`) on the next operation. Lists never grow silently — every addition is
   user-confirmed. Same shape as session 47's `auth_required` cascade.
 - **Re-running on the same flag is fine.** No filter cache — newly-published
   corroboration may have arrived. Cost is borne by the user via "skip this

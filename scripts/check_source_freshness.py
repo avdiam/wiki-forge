@@ -52,7 +52,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 from frontmatter import parse_frontmatter  # noqa: E402
 
-STALE_SOURCE_DAYS = 180
+STALE_SOURCE_DAYS = 180  # default; <wiki>/.meta/lint-config.json "stale_source_days" overrides
 TIMEOUT_SECONDS = 10
 MAX_RETRIES = 1
 USER_AGENT = "wiki-freshness-check/1.0 (+https://github.com/avdia/wiki)"
@@ -94,6 +94,14 @@ class TextExtractor(HTMLParser):
         joined = " ".join(self._chunks)
         return re.sub(r"\s+", " ", joined).strip()
 
+
+def stale_source_days(wiki_root: Path) -> int:
+    """`stale_source_days` from <wiki>/.meta/lint-config.json, else the default."""
+    try:
+        cfg = json.loads((wiki_root / ".meta" / "lint-config.json").read_text(encoding="utf-8"))
+        return int(cfg.get("stale_source_days", STALE_SOURCE_DAYS))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return STALE_SOURCE_DAYS
 
 def extract_text(html: str) -> str:
     parser = TextExtractor()
@@ -338,7 +346,8 @@ def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(description="Poll source URLs for content drift.")
     p.add_argument("wiki", help="Path to the wiki root")
     p.add_argument("--stale-only", action="store_true",
-                   help=f"Poll only sources whose captured: is older than {STALE_SOURCE_DAYS} days")
+                   help=f"Poll only sources whose captured: is older than the lint-config "
+                        f"stale_source_days (default {STALE_SOURCE_DAYS})")
     p.add_argument("--dry-run", action="store_true",
                    help="Don't write JSONL or edit source pages — print planned actions only")
     p.add_argument("--limit", type=int, default=0, help="Stop after N polls (0 = no limit)")
@@ -346,6 +355,7 @@ def main(argv: list[str]) -> int:
     args = p.parse_args(argv)
 
     wiki_root = Path(args.wiki).resolve()
+    stale_days = stale_source_days(wiki_root)
     if not (wiki_root / "CLAUDE.md").is_file():
         print(f"error: {wiki_root} does not look like a wiki root", file=sys.stderr)
         return 2
@@ -367,7 +377,7 @@ def main(argv: list[str]) -> int:
             if not isinstance(captured, str):
                 continue
             age = days_since(captured)
-            if age is None or age <= STALE_SOURCE_DAYS:
+            if age is None or age <= stale_days:
                 continue
         candidates.append((slug, md, fm))
         if args.limit and len(candidates) >= args.limit:

@@ -3,7 +3,8 @@
 URL → page-metadata extractor for /wiki-capture.
 
 Cascade:
-  1. Classify URL by domain against url_classifier_lists.json:
+  1. Classify URL by domain against the wiki's domain profile
+     (domain_config.resolve: profiles/<base>.json + wiki/.meta/domain-config.json):
        - auth_required: skip fetch, redirect to the user's browser (Web Clipper).
        - head_preserving: WebFetch path (Path 1) — caller invokes WebFetch with
          the metadata-targeted prompt; this script returns no metadata of its
@@ -26,6 +27,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import domain_config  # noqa: E402
+
 UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
@@ -33,29 +37,31 @@ UA = (
 TIMEOUT_SECONDS = 10
 
 
-def _load_lists():
-    """Load url_classifier_lists.json from this script's directory."""
-    p = Path(__file__).parent / "url_classifier_lists.json"
-    with p.open(encoding="utf-8") as f:
-        data = json.load(f)
-    return data.get("head_preserving", []), data.get("auth_required", [])
+def _load_lists(wiki_root=None):
+    """(head_preserving, auth_required) from the wiki's effective domain profile.
+
+    Resolved by domain_config.resolve(): the shipped base profile
+    (`profiles/<base>.json`) plus the wiki's own add/remove layers in
+    `<wiki>/.meta/domain-config.json`. `wiki_root=None` discovers the wiki
+    from $WIKI_FORGE_WIKI / ./wiki / cwd, else falls back to the generic base.
+    """
+    prof = domain_config.resolve(wiki_root)
+    return prof["head_preserving"], prof["auth_required"]
 
 
-def _load_credibility_lists():
-    """Load the four credibility-tier lists from url_classifier_lists.json.
+def _load_credibility_lists(wiki_root=None):
+    """The four credibility-tier lists from the wiki's effective domain profile.
 
     Returns dict keyed by tier name ('tier_1' / 'tier_2' / 'tier_3' / 'denylist').
-    Used by /wiki-corroborate to classify WebSearch result URLs against the
-    seed lists. Lists may be empty; missing keys default to empty list.
+    Used by /wiki-corroborate to classify WebSearch result URLs. Lists may be
+    empty.
     """
-    p = Path(__file__).parent / "url_classifier_lists.json"
-    with p.open(encoding="utf-8") as f:
-        data = json.load(f)
+    prof = domain_config.resolve(wiki_root)
     return {
-        "tier_1": data.get("credibility_tier_1", []),
-        "tier_2": data.get("credibility_tier_2", []),
-        "tier_3": data.get("credibility_tier_3", []),
-        "denylist": data.get("credibility_denylist", []),
+        "tier_1": prof["credibility_tier_1"],
+        "tier_2": prof["credibility_tier_2"],
+        "tier_3": prof["credibility_tier_3"],
+        "denylist": prof["credibility_denylist"],
     }
 
 
@@ -318,11 +324,20 @@ def _decide_next_action(classification, fetch_status, has_metadata):
 
 
 def main():
-    if len(sys.argv) != 2:
-        print("Usage: extract_page_metadata.py <url>", file=sys.stderr)
+    args = sys.argv[1:]
+    wiki_root = None
+    if "--wiki" in args:
+        i = args.index("--wiki")
+        if i + 1 >= len(args):
+            print("Usage: extract_page_metadata.py <url> [--wiki <wiki-root>]", file=sys.stderr)
+            sys.exit(2)
+        wiki_root = Path(args[i + 1])
+        del args[i:i + 2]
+    if len(args) != 1:
+        print("Usage: extract_page_metadata.py <url> [--wiki <wiki-root>]", file=sys.stderr)
         sys.exit(2)
-    url = sys.argv[1]
-    head_preserving, auth_required = _load_lists()
+    url = args[0]
+    head_preserving, auth_required = _load_lists(wiki_root)
     classification, host = classify(url, head_preserving, auth_required)
 
     if classification == "auth_required":

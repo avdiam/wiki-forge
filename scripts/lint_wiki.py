@@ -196,7 +196,9 @@ def load_authoritative_categories(wiki_root: Path) -> frozenset[str]:
 def load_lint_config(wiki_root: Path) -> dict:
     """Load `<wiki>/.meta/lint-config.json`. Returns {} when absent or unparseable.
 
-    Schema (currently): `{"artifact_check_categories": ["cat-a", "cat-b", ...]}`.
+    Schema: `{"artifact_check_categories": [...], "stale_days": 90,
+    "stale_source_days": 180}`. The two thresholds are domain tuning (a
+    fast-moving field wants short windows); absent keys use the module defaults.
     Empty / missing allowlist means the artifact-presence check is silent —
     new wikis stay quiet by default until categories are explicitly opted in.
     """
@@ -271,9 +273,9 @@ def check_missing_frontmatter(pages: dict) -> list[dict]:
     return issues
 
 
-def check_stale(pages: dict) -> list[dict]:
+def check_stale(pages: dict, days: int = STALE_DAYS) -> list[dict]:
     issues: list[dict] = []
-    cutoff = date.today() - timedelta(days=STALE_DAYS)
+    cutoff = date.today() - timedelta(days=days)
     for slug, info in pages.items():
         fm = info["frontmatter"]
         if fm.get("stale") is True:
@@ -284,7 +286,7 @@ def check_stale(pages: dict) -> list[dict]:
             try:
                 dt = datetime.strptime(last, "%Y-%m-%d").date()
                 if dt < cutoff:
-                    issues.append({"page": info["path"], "reason": f"last_updated {last} (> {STALE_DAYS} days ago)"})
+                    issues.append({"page": info["path"], "reason": f"last_updated {last} (> {days} days ago)"})
             except ValueError:
                 pass
     return issues
@@ -422,7 +424,7 @@ def check_duplicate_sources(pages: dict) -> list[dict]:
 STALE_SOURCE_DAYS = 180
 
 
-def check_stale_source(pages: dict) -> list[dict]:
+def check_stale_source(pages: dict, days: int = STALE_SOURCE_DAYS) -> list[dict]:
     """Source pages whose `captured:` is older than 180 days.
 
     Surfaces a review queue for upstream content that may have drifted since
@@ -430,7 +432,7 @@ def check_stale_source(pages: dict) -> list[dict]:
     Flags source pages only; `captured:` is not expected on other page types.
     """
     issues: list[dict] = []
-    cutoff = date.today() - timedelta(days=STALE_SOURCE_DAYS)
+    cutoff = date.today() - timedelta(days=days)
     for slug, info in pages.items():
         if info["type"] != "sources":
             continue
@@ -445,7 +447,7 @@ def check_stale_source(pages: dict) -> list[dict]:
             continue
         if dt < cutoff:
             age = (date.today() - dt).days
-            issues.append({"page": info["path"], "reason": f"captured {captured} ({age} days old, >{STALE_SOURCE_DAYS})"})
+            issues.append({"page": info["path"], "reason": f"captured {captured} ({age} days old, >{days})"})
     return issues
 
 
@@ -998,7 +1000,7 @@ def build_report(wiki_root: Path, vault_dir: Path | None = None, pages: dict | N
         "orphans": check_orphans(pages),
         "broken_links": check_broken_links(pages),
         "missing_frontmatter": check_missing_frontmatter(pages),
-        "stale": check_stale(pages),
+        "stale": check_stale(pages, int(config.get("stale_days", STALE_DAYS))),
         "low_confidence": check_low_confidence(pages),
         "index_drift": check_index_drift(wiki_root, pages),
         "source_backlog": check_source_backlog(vault_dir, pages),
@@ -1014,7 +1016,7 @@ def build_report(wiki_root: Path, vault_dir: Path | None = None, pages: dict | N
         "unknown_category": check_unknown_category(wiki_root, pages),
         "single_source_unverified": check_single_source_unverified(pages),
         "long_summary": check_long_summary(pages),
-        "stale_source": check_stale_source(pages),
+        "stale_source": check_stale_source(pages, int(config.get("stale_source_days", STALE_SOURCE_DAYS))),
         "asymmetric_contradictions": check_asymmetric_contradictions(pages),
         "invalid_typed_links": check_invalid_typed_links(pages),
         "artifact_presence": check_artifact_presence(pages, config),

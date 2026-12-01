@@ -1,0 +1,192 @@
+"""Unit tests for `domain_config.py` — the per-wiki domain profile (Domain-config
+slice 1, s152): base-profile resolution, add/remove layering, the CLI, and the
+consumers that read it (extract_page_metadata loaders, list_verify_flags'
+person category, lint_wiki's staleness thresholds).
+
+Run:  python run_tests.py   (from the tests dir; or run this file directly)
+"""
+
+import contextlib
+import io
+import json
+import os
+import tempfile
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+
+import domain_config as dc  # noqa: E402  (run_tests.py puts the scripts dir on sys.path)
+import extract_page_metadata as epm  # noqa: E402
+import lint_wiki  # noqa: E402
+import list_verify_flags as lvf  # noqa: E402
+
+
+def _wiki(tmp: str, config: dict | None = None) -> Path:
+    wiki = Path(tmp) / "wiki"
+    (wiki / ".meta").mkdir(parents=True)
+    (wiki / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+    if config is not None:
+        (wiki / ".meta" / "domain-config.json").write_text(json.dumps(config), encoding="utf-8")
+    return wiki
+
+
+def _cli(argv):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = dc.main(argv)
+    return rc, json.loads(buf.getvalue())
+
+
+class TestShippedProfiles(unittest.TestCase):
+    def test_both_profiles_ship_every_list_key(self):
+        self.assertIn("generic", dc.shipped_profiles())
+        self.assertIn("ai-tech", dc.shipped_profiles())
+        for name in ("generic", "ai-tech"):
+            prof = dc.load_profile(name)
+            self.assertEqual(prof["profile"], name)
+            self.assertTrue(prof["person_category"])
+            for k in dc.LIST_KEYS:
+                self.assertIsInstance(prof[k], list, f"{name}.{k}")
+
+    def test_generic_is_domain_neutral(self):
+        tier1 = dc.load_profile("generic")["credibility_tier_1"]
+        self.assertIn("*.edu", tier1)
+        self.assertNotIn("anthropic.com", tier1)
+
+    def test_unknown_base_raises(self):
+        with self.assertRaises(dc.DomainConfigError):
+            dc.load_profile("no-such-domain")
+
+
+class TestResolve(unittest.TestCase):
+    def test_unconfigured_wiki_resolves_generic(self):
+        with tempfile.TemporaryDirectory() as t:
+            r = dc.resolve(_wiki(t), discover=False)
+            self.assertEqual(r["base"], "generic")
+            self.assertFalse(r["configured"])
+            self.assertEqual(r["person_category"], "people")
+
+    def test_no_wiki_resolves_generic(self):
+        r = dc.resolve(None, discover=False)
+        self.assertEqual(r["base"], "generic")
+        self.assertIsNone(r["config_path"])
+
+    def test_add_and_remove_layers(self):
+        cfg = {"base": "ai-tech",
+               "classifier": {"add": {"credibility_tier_1": ["new.example", "anthropic.com"]},
+                              "remove": {"credibility_tier_1": ["arxiv.org"]}}}
+        with tempfile.TemporaryDirectory() as t:
+            r = dc.resolve(_wiki(t, cfg), discover=False)
+            t1 = r["credibility_tier_1"]
+            self.assertIn("new.example", t1)
+            self.assertNotIn("arxiv.org", t1)
+            self.assertEqual(t1.count("anthropic.com"), 1)  # dedup
+            self.assertEqual(r["person_category"], "ai-practitioners")
+
+    def test_person_category_override(self):
+        with tempfile.TemporaryDirectory() as t:
+            r = dc.resolve(_wiki(t, {"base": "generic", "person_category": "chefs"}), discover=False)
+            self.assertEqual(r["person_category"], "chefs")
+
+    def test_unknown_classifier_key_raises(self):
+        with tempfile.TemporaryDirectory() as t:
+            w = _wiki(t, {"base": "generic", "classifier": {"add": {"tier_9": ["x"]}}})
+            with self.assertRaises(dc.DomainConfigError):
+                dc.resolve(w, discover=False)
+
+    def test_malformed_json_raises(self):
+        with tempfile.TemporaryDirectory() as t:
+            w = _wiki(t)
+            (w / ".meta" / "domain-config.json").write_text("{nope", encoding="utf-8")
+            with self.assertRaises(dc.DomainConfigError):
+                dc.resolve(w, discover=False)
+
+    def test_discovery_via_env(self):
+        with tempfile.TemporaryDirectory() as t:
+            w = _wiki(t, {"base": "ai-tech"})
+            old = os.environ.get("WIKI_FORGE_WIKI")
+            os.environ["WIKI_FORGE_WIKI"] = str(w)
+            try:
+                self.assertEqual(dc.resolve()["base"], "ai-tech")
+            finally:
+                if old is None:
+                    del os.environ["WIKI_FORGE_WIKI"]
+                else:
+                    os.environ["WIKI_FORGE_WIKI"] = old
+
+
+class TestCli(unittest.TestCase):
+    def test_init_refuses_overwrite_without_force(self):
+        with tempfile.TemporaryDirectory() as t:
+            w = _wiki(t)
+            rc, out = _cli(["init", "--wiki", str(w), "--base", "ai-tech"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(out["config"]["base"], "ai-tech")
+            rc, out = _cli(["init", "--wiki", str(w), "--base", "generic"])
+            self.assertEqual(rc, 2)
+            rc, _ = _cli(["init", "--wiki", str(w), "--base", "generic", "--force"])
+            self.assertEqual(rc, 0)
+
+    def test_add_remove_round_trip(self):
+        with tempfile.TemporaryDirectory() as t:
+            w = _wiki(t)
+            _cli(["init", "--wiki", str(w), "--base", "generic"])
+            rc, out = _cli(["add", "--wiki", str(w), "auth_required", "paywall.example"])
+            self.assertEqual((rc, out["changed"]), (0, True))
+            rc, _ = _cli(["add", "--wiki", str(w), "auth_required", "paywall.example"])
+            self.assertEqual(rc, 1)  # already present → no-op
+            raw = json.loads((w / ".meta" / "domain-config.json").read_text(encoding="utf-8"))
+            self.assertEqual(raw["classifier"]["add"]["auth_required"], ["paywall.example"])
+            # removing a base entry records it in the remove layer
+            rc, _ = _cli(["remove", "--wiki", str(w), "auth_required", "medium.com"])
+            self.assertEqual(rc, 0)
+            self.assertNotIn("medium.com", dc.resolve(w, discover=False)["auth_required"])
+            # re-adding it clears the remove layer instead of duplicating
+            _cli(["add", "--wiki", str(w), "auth_required", "medium.com"])
+            raw = json.loads((w / ".meta" / "domain-config.json").read_text(encoding="utf-8"))
+            self.assertNotIn("remove", {k for k, v in raw["classifier"].items() if v})
+            # removing an added entry just drops it from the add layer
+            _cli(["remove", "--wiki", str(w), "auth_required", "paywall.example"])
+            raw = json.loads((w / ".meta" / "domain-config.json").read_text(encoding="utf-8"))
+            self.assertEqual(raw["classifier"]["add"], {})
+
+    def test_add_without_config_errors(self):
+        with tempfile.TemporaryDirectory() as t:
+            rc, out = _cli(["add", "--wiki", str(_wiki(t)), "auth_required", "x.example"])
+            self.assertEqual(rc, 2)
+            self.assertIn("init", out["error"])
+
+
+class TestConsumers(unittest.TestCase):
+    def test_classifier_loaders_follow_the_profile(self):
+        cfg = {"base": "generic", "classifier": {"add": {"auth_required": ["paywall.example"],
+                                                         "credibility_tier_1": ["primary.example"]}}}
+        with tempfile.TemporaryDirectory() as t:
+            w = _wiki(t, cfg)
+            hp, ar = epm._load_lists(w)
+            self.assertEqual(epm.classify("https://x.paywall.example/a", hp, ar)[0], "auth_required")
+            tiers = epm._load_credibility_lists(w)
+            self.assertEqual(epm.classify_credibility("https://primary.example/doc", tiers), "tier_1")
+            self.assertEqual(epm.classify_credibility("https://anthropic.com/news", tiers), "unclassified")
+
+    def test_verify_bucket_a_uses_person_category(self):
+        with tempfile.TemporaryDirectory() as t:
+            w = _wiki(t, {"base": "generic", "person_category": "chefs"})
+            d = w / "pages" / "entities"
+            d.mkdir(parents=True)
+            for slug, cat in (("julia", "chefs"), ("ada", "ai-practitioners")):
+                (d / f"{slug}.md").write_text(
+                    f"---\ntype: entity\ncategory: {cat}\nverify: true\n---\nbody\n", encoding="utf-8")
+            buckets = {r["page_slug"]: r["page_bucket"] for r in lvf._read_pages(w)}
+            self.assertEqual(buckets, {"julia": "A", "ada": "B"})
+
+    def test_lint_stale_days_from_lint_config(self):
+        old = (date.today() - timedelta(days=40)).isoformat()
+        pages = {"p": {"path": "pages/concepts/p.md", "type": "concepts",
+                       "frontmatter": {"last_updated": old}}}
+        self.assertEqual(lint_wiki.check_stale(pages), [])
+        self.assertEqual(len(lint_wiki.check_stale(pages, 30)), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

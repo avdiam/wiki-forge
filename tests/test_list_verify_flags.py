@@ -36,6 +36,8 @@ def _wiki(tmp: str) -> Path:
     wiki = Path(tmp) / "wiki"
     wiki.mkdir()
     (wiki / "CLAUDE.md").write_text("x", encoding="utf-8")
+    (wiki / ".meta").mkdir()
+    (wiki / ".meta" / "domain-config.json").write_text('{"base": "ai-tech"}', encoding="utf-8")
     _page(wiki, "entities", "old-bio", last_updated="2026-04-28", category="ai-practitioners")  # 202d, A
     _page(wiki, "entities", "mid-tool", last_updated="2026-09-17")                             # 60d, B (boundary)
     _page(wiki, "concepts", "fresh-idea", last_updated="2026-11-10")                           # 6d, C

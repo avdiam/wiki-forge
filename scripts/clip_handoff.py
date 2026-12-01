@@ -3,7 +3,7 @@
 
 Some pages can only be captured from the user's authenticated browser
 (paywalls, Cloudflare bot-fight, login walls — the `auth_required` list in
-`url_classifier_lists.json`). The wiki never fetches those itself; the user
+the wiki's domain profile, `domain_config.py`). The wiki never fetches those itself; the user
 clips them with the Obsidian Web Clipper extension, which drops the files
 into `vault/Clippings/`. This script decides HOW the list is handed over:
 

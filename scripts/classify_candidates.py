@@ -26,7 +26,7 @@ Once per invocation, after the loop (the batch id encodes the window start):
 What the per-item call does:
 - Reads the flag / pair itself (callout, bucket, confidence, types, dates)
   from the same code as `list_verify_flags.py` / `list_contradictions.py`.
-- Classifies each URL with `classify_credibility` (`url_classifier_lists.json`),
+- Classifies each URL with `classify_credibility` (the wiki's domain profile, `domain_config.py`),
   drops `denylist`, drops `tier_3` unless `--include-tier-3`, orders
   tier_1 → tier_2 → tier_3 → unclassified.
 - Marks candidates whose URL a page already cites (the `url:` /
@@ -154,8 +154,8 @@ def cited_urls(wiki: Path, page_path: str) -> set:
     return out
 
 
-def classify(cands: list, include_t3: bool) -> list:
-    tiers = _load_credibility_lists()
+def classify(cands: list, include_t3: bool, wiki: Path | None = None) -> list:
+    tiers = _load_credibility_lists(wiki)
     kept = []
     for c in cands:
         t = classify_credibility(c["url"], tiers)
@@ -229,7 +229,7 @@ def corroborate(wiki: Path, a, cands: list) -> tuple:
     if not flags:
         raise InputError(f"{a.slug!r} is not a verify: true page")
     f = flags[0]
-    kept = classify(cands, a.include_tier_3)
+    kept = classify(cands, a.include_tier_3, wiki)
     head = [RULE, f"[{a.index}] {f['page_path']}",
             f"{IND}confidence: {f['confidence']} | sources: {f['sources_count']} | bucket: {f['page_bucket']}",
             *wrap("⚠ needs verification: ", f["callout_text"] or "(no inline callout)"), ""]
@@ -245,7 +245,7 @@ def resolve(wiki: Path, a, cands: list) -> tuple:
     if not pairs:
         raise InputError(f"no contradicts: pair {key!r}")
     p = pairs[0]
-    kept = classify(cands, a.include_tier_3)
+    kept = classify(cands, a.include_tier_3, wiki)
     head = [RULE, f"[{a.index}] {p['pair_a_path']}", f"{IND}↕ contradicts ↕", f"{IND}{p['pair_b_path']}",
             f"{IND}shape: {p['shape']} | A: {p['pair_a_last_updated']} | B: {p['pair_b_last_updated']}",
             *wrap("⚠ disagreement: ", p["callout_excerpt"] or "no inline callout — structural edge only"), ""]

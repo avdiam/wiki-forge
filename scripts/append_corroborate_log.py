@@ -30,7 +30,7 @@ twice after creation — once at `/wiki-capture` time, once at
     }
 
 `page_bucket` values follow the 2026-05-08 queue audit:
-  - A — entity bio thinness (`category: ai-practitioners`)
+  - A — entity bio thinness (the domain profile's `person_category`)
   - B — entity with specific factual claims
   - C — concept / comparison / synthesis
   - D — source (out of scope for /wiki-corroborate; reserved for
@@ -50,7 +50,7 @@ so path-prefix tier patterns stay distinguishable in analysis. Empty
 list `[]` means WebSearch failed or every candidate was dropped; `null`
 means the row predates the field. Purpose: seed-list backfill —
 grouping `unclassified` domains across many rows surfaces real-world
-host patterns the `url_classifier_lists.json` seeds miss. Privacy
+host patterns the domain-profile seeds miss. Privacy
 posture: domain only; path tail / query / fragment dropped.
 
 `flag_decision_at_ingest` is backfilled by the wiki-ingestor on every

@@ -69,6 +69,22 @@ Knowledge compounds. Every new source makes every future query better.
 Works for any domain — AI research, cooking, law, RPG campaigns. The
 `/wiki-init` command asks your domain and generates matching categories.
 
+**Domain profile.** Source-credibility tiers, paywalled hosts and the people
+category come from a per-wiki profile, `wiki/.meta/domain-config.json`. It names
+a shipped base (`profiles/generic.json` or `profiles/ai-tech.json`) and records
+only your additions and removals, so plugin updates never overwrite your
+decisions:
+
+```bash
+python <plugin>/scripts/domain_config.py init --wiki wiki --base generic
+python <plugin>/scripts/domain_config.py add  --wiki wiki credibility_tier_1 example-journal.org
+python <plugin>/scripts/domain_config.py show --wiki wiki    # effective lists
+```
+
+A wiki without the file uses `generic`. Staleness windows for lint are
+`stale_days` / `stale_source_days` in `wiki/.meta/lint-config.json` (defaults
+90 / 180).
+
 ## Quick start
 
 ### 1. Install (one-time)

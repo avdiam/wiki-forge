@@ -91,7 +91,7 @@ batch-specific behavior:
 If any URLs were deferred in step 4, surface them in **one** review pass: show
 each captured file + the metadata WebFetch claimed, and let the user
 confirm/correct in a single round rather than N interruptions mid-loop. Apply
-the same `url_classifier_lists.json` head_preserving / auth_required outcome the
+the same domain-profile head_preserving / auth_required outcome the
 single-capture gate would (Step 3a), only confirmed → updates the file's
 `tag_source` and proposes the list edit.
 

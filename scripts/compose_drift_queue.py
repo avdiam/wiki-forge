@@ -5,7 +5,7 @@ Reads `wiki/.meta/source_freshness.jsonl`, identifies slugs whose most-recent
 poll row shows `drifted: true` AND whose source page still has the
 `source_drifted: true` frontmatter flag (i.e., not yet cleared by a previous
 re-ingest), then splits them into two re-capture buckets by URL class
-(`url_classifier_lists.json`, same classifier `/wiki-capture` uses):
+(the wiki's domain profile via `domain_config.py`, same classifier `/wiki-capture` uses):
 
 - **recapture** — fetchable domains. Re-capture each with `/wiki-capture
   <url>`; the chained `/wiki-ingest` sees `source_drifted: true` on the
@@ -122,9 +122,9 @@ def filter_uncleared(records: list[dict], wiki_root: Path) -> list[dict]:
     return out
 
 
-def split_buckets(records: list[dict]) -> dict[str, list[dict]]:
+def split_buckets(records: list[dict], wiki_root: Path | None = None) -> dict[str, list[dict]]:
     """Split drifted records into `recapture` (fetchable) and `clip` (auth_required)."""
-    head_preserving, auth_required = _load_lists()
+    head_preserving, auth_required = _load_lists(wiki_root)
     buckets: dict[str, list[dict]] = {"recapture": [], "clip": []}
     for rec in records:
         cls, _host = classify(rec["url"], head_preserving, auth_required) if rec["url"] else ("default", "")
@@ -180,7 +180,7 @@ def main(argv: list[str]) -> int:
         print("no drift to queue", file=sys.stderr)
         return 1
 
-    buckets = split_buckets(records)
+    buckets = split_buckets(records, wiki_root)
     if not (args.json or args.handoff):
         sys.stdout.write(render_body(buckets))
         return 0

@@ -13,7 +13,7 @@ flags two pages that disagree on a claim; `lint_wiki.py`'s
 `check_asymmetric_contradictions` keeps the edges symmetric. This skill
 closes the friction-to-find-an-adjudicating-source loop: for each unique
 pair it builds a single general-adjudication WebSearch prompt, classifies
-the returned URLs against `url_classifier_lists.json`'s credibility tiers,
+the returned URLs against the wiki's domain-profile credibility tiers,
 and prints a per-pair block with the three-outcome decision menu and the
 Jadad four-criterion fallback rubric the user can apply.
 
@@ -206,11 +206,12 @@ Block shape (printed by the script; relay it as is):
 When the output ends with the `⚠ Classifier coverage gap` prompt, ask the
 user. Threshold and cascade-update flow are identical — see
 `wiki-corroborate/SKILL.md` § 4.4. On `Y`, prompt per listed domain,
-collect `1 / 2 / 3 / denylist / skip`, write accepted entries to
-`url_classifier_lists.json` in one atomic edit, commit with:
+collect `1 / 2 / 3 / denylist / skip`, record each accepted entry with
+`domain_config.py add --wiki wiki <key> <entry>` (lands in
+`wiki/.meta/domain-config.json`), commit that file with:
 
 ```text
-telemetry: extend url_classifier_lists.json — <N> domains from <pair_key> coverage gate
+telemetry: extend domain profile — <N> domains from <pair_key> coverage gate
 ```
 
 On `N` or silence, continue the loop.
