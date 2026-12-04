@@ -1,6 +1,6 @@
 ---
 name: wiki-crystallize
-description: Extract the standalone atomic facts a filed synthesis page surfaced and merge them into the existing concept/entity pages that were missing them — turning a synthesis from a new leaf node into a write-side reinforcer of the prior graph. The 4th canonical wiki operation (Ingest → Query → Summarize → Crystallize → Lint). Use when the user runs /wiki-crystallize <synthesis-slug>, says "crystallize this synthesis", "extract the facts from <synthesis> into the concept pages", or wants a saved query answer to strengthen the rest of the wiki. Merge-only and human-gated; never auto-creates pages, never auto-fires.
+description: Extract the standalone atomic facts a filed synthesis page surfaced and merge them into the existing concept/entity pages that were missing them — turning a synthesis from a new leaf node into a write-side reinforcer of the prior graph. The 4th canonical wiki operation (Ingest → Query → Summarize → Crystallize → Lint). Use when the user runs /wiki-crystallize with a synthesis slug, says "crystallize this synthesis", "extract the facts from this synthesis into the concept pages", or wants a saved query answer to strengthen the rest of the wiki. Merge-only and human-gated; never auto-creates pages, never auto-fires.
 argument-hint: "<synthesis-slug>"
 ---
 

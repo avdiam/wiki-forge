@@ -1,6 +1,6 @@
 ---
 name: wiki-triage
-description: Scan the vault for unprocessed files, pre-screen each for relevance and quality, propose ingest batches and skip decisions, and write a triage file as the session-to-session handoff. Use when the user runs /wiki-triage, says "triage the backlog", "what's pending", "plan the next ingests", or when >5 unprocessed vault files accumulate.
+description: Scan the vault for unprocessed files, pre-screen each for relevance and quality, propose ingest batches and skip decisions, and write a triage file as the session-to-session handoff. Use when the user runs /wiki-triage, says "triage the backlog", "what's pending", "plan the next ingests", or when more than 5 unprocessed vault files accumulate.
 ---
 
 # wiki-triage (backlog planning)
