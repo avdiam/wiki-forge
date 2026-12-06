@@ -2,8 +2,12 @@
 
 Pins the load-bearing contract:
 - PROVENANCE is trace-determined: a verbatim vault hit ⇒ EXTRACTED (untagged) +
-  `sources:` pinned to that source; no verbatim home ⇒ `*[INFERRED]*` + the
-  synthesis page's underlying sources.
+  `sources:` pinned to that source; a verbatim quoted span inside the fact ⇒
+  EXTRACTED + a `quote_line` attribution; no verbatim home ⇒ `*[INFERRED]*` +
+  per-fact evidence (coordinator `sources`, else fuzzy ∩ synthesis sources, else
+  none), never the synthesis's whole `sources:` union (s153 defect 1).
+- ANCHORS: an INFERRED merge into a page that ends up citing > 1 source gets no
+  `{#claim-id}` (cascade_review would flag it unattributable; s153 defect 3).
 - S5 GUARD: a coincidental verbatim hit in a file the synthesis does NOT cite is
   not adopted as provenance (intersected with the synthesis page's `sources:`).
 - DEDUP: a fact already stated on the home page ⇒ `already_present`, never merged.
@@ -109,7 +113,9 @@ class AttributeFactTests(unittest.TestCase):
             self.assertEqual(attr["provenance"], "verbatim")
             self.assertEqual(attr["sources"], ["vault/Web Articles/uncited.md"])
 
-    def test_synthesized_is_inferred_with_underlying_sources(self):
+    def test_synthesized_without_evidence_gets_no_sources(self):
+        # s153 defect 1: an INFERRED fact must not inherit the synthesis's whole
+        # `sources:` union. No coordinator sources + no fuzzy evidence ⇒ none.
         with tempfile.TemporaryDirectory() as tmp:
             vault = Path(tmp)
             (vault / "Web Articles").mkdir(parents=True)
@@ -122,10 +128,76 @@ class AttributeFactTests(unittest.TestCase):
             )
             self.assertEqual(attr["provenance"], "synthesized")
             self.assertEqual(attr["tag"], "*[INFERRED]*")
-            self.assertEqual(
-                attr["sources"],
-                ["vault/Web Articles/a.md", "vault/Web Articles/b.md"],
+            self.assertEqual(attr["sources"], [])
+            self.assertEqual(attr["source_basis"], "none")
+
+    def test_synthesized_fuzzy_evidence_limited_to_synthesis_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            (vault / "Web Articles").mkdir(parents=True)
+            para = "The rollback hook reverts writes when lint regressions appear.\n"
+            (vault / "Web Articles" / "cited.md").write_text(para, encoding="utf-8")
+            (vault / "Web Articles" / "uncited.md").write_text(para, encoding="utf-8")
+            (vault / "Web Articles" / "other.md").write_text("unrelated\n", encoding="utf-8")
+            syn_fm = {"sources": ["vault/Web Articles/cited.md", "vault/Web Articles/other.md"]}
+            attr = cz.attribute_fact(
+                "Lint regressions make the rollback hook revert writes, mostly.",
+                vault, syn_fm,
             )
+            self.assertEqual(attr["provenance"], "synthesized")
+            self.assertEqual(attr["source_basis"], "fuzzy-evidence")
+            # the uncited twin and the cited-but-unrelated file are both excluded
+            self.assertEqual(attr["sources"], ["vault/Web Articles/cited.md"])
+
+    def test_coordinator_sources_win_and_resolve(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            (vault / "Clippings").mkdir(parents=True)
+            (vault / "Clippings" / "x.md").write_text("x\n", encoding="utf-8")
+            (vault / "Clippings" / "elsewhere.md").write_text("e\n", encoding="utf-8")
+            syn_fm = {"sources": ["vault/Clippings/x.md", "vault/Clippings/y.md"]}
+            attr = cz.attribute_fact(
+                "A synthesized cross-source generalization with no verbatim home.",
+                vault, syn_fm,
+                fact_sources=["x", "[[elsewhere]]", "vault/Clippings/missing.md", "ghost"],
+            )
+            self.assertEqual(attr["source_basis"], "coordinator")
+            self.assertEqual(
+                attr["sources"], ["vault/Clippings/elsewhere.md", "vault/Clippings/x.md"]
+            )
+            self.assertEqual(
+                attr["unresolved_sources"], ["vault/Clippings/missing.md", "ghost"]
+            )
+
+    def test_quoted_span_traces_as_extracted(self):
+        # s153 defect 2: framing words + quote marks kept the whole fact from
+        # tracing verbatim; the quoted span (source has **bold** markup) does.
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            (vault / "Clippings").mkdir(parents=True)
+            (vault / "Clippings" / "ramm.md").write_text(
+                "He runs a **weekly strategy rollup** that reads the log instead "
+                "of re-scanning everything, every Sunday.\n",
+                encoding="utf-8",
+            )
+            syn_fm = {"sources": ["vault/Clippings/ramm.md"]}
+            attr = cz.attribute_fact(
+                'Runs a rollup that \u201cweekly strategy rollup that reads the log '
+                'instead of re-scanning everything.\u201d',
+                vault, syn_fm,
+            )
+            self.assertEqual(attr["provenance"], "quoted")
+            self.assertEqual(attr["tag"], "")
+            self.assertEqual(attr["sources"], ["vault/Clippings/ramm.md"])
+            self.assertEqual(attr["quote_source"], "ramm")
+            self.assertFalse(attr["quote"].endswith("."))
+
+    def test_short_quoted_term_is_not_traced(self):
+        self.assertEqual(cz.quoted_spans('Calls it the "cockpit" view.'), [])
+        self.assertEqual(
+            cz.quoted_spans('Says "reads the log instead of rescanning." here'),
+            ["reads the log instead of rescanning"],
+        )
 
 
 class MakeClaimLineTests(unittest.TestCase):
@@ -136,6 +208,17 @@ class MakeClaimLineTests(unittest.TestCase):
     def test_inferred_line_carries_tag_before_anchor(self):
         line = cz.make_claim_line("Synthesized claim", "*[INFERRED]*", "claim-syn")
         self.assertEqual(line, "- Synthesized claim *[INFERRED]* {#claim-syn}")
+
+    def test_no_claim_id_means_no_anchor(self):
+        line = cz.make_claim_line("Synthesized claim", "*[INFERRED]*", None)
+        self.assertEqual(line, "- Synthesized claim *[INFERRED]*")
+
+    def test_quote_line_matches_cascade_attribution(self):
+        import cascade_claim
+        line = cz.make_quote_line("reads the log", "src-slug")
+        m = cascade_claim.ATTRIB_RE.search(line)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(1), "src-slug")
 
 
 def _wiki_with_vault(tmp: str):
@@ -217,11 +300,9 @@ class BuildPlanTests(unittest.TestCase):
             self.assertEqual(len(set(ids)), 2)  # distinct from each other
             self.assertNotIn("claim-caps-workers", ids)  # distinct from existing anchor
 
-    def test_synthesized_fact_adds_underlying_sources_to_target(self):
+    def test_synthesized_fact_without_evidence_adds_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
             vault, pages = _wiki_with_vault(tmp)
-            # A fact with no verbatim home → INFERRED, sources = synthesis underlying.
-            # Target cites only src.md, so `other.md` is new to add.
             facts = [{"fact": "Cross-source insight with no single verbatim home anywhere.",
                       "target": "agent-harness"}]
             plan = cz.build_plan(facts, pages, vault, "syn")
@@ -229,7 +310,50 @@ class BuildPlanTests(unittest.TestCase):
             self.assertEqual(row["status"], "merge")
             self.assertEqual(row["provenance"], "synthesized")
             self.assertIn("*[INFERRED]*", row["claim_line"])
-            self.assertEqual(row["sources_to_add"], ["vault/Web Articles/other.md"])
+            self.assertEqual(row["sources_to_add"], [])
+            self.assertTrue(row["needs_sources"])
+            # target stays single-source ⇒ the anchor is kept
+            self.assertIsNotNone(row["claim_id"])
+
+    def test_inferred_merge_to_multi_source_page_gets_no_anchor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vault, pages = _wiki_with_vault(tmp)
+            pages["agent-harness"]["frontmatter"]["sources"].append(
+                "vault/Web Articles/other.md")
+            facts = [{"fact": "Cross-source insight with no single verbatim home anywhere.",
+                      "target": "agent-harness"}]
+            row = cz.build_plan(facts, pages, vault, "syn")["rows"][0]
+            self.assertIsNone(row["claim_id"])
+            self.assertNotIn("{#", row["claim_line"])
+            self.assertIn("anchor_note", row)
+
+    def test_anchor_decision_counts_sources_added_this_run(self):
+        # The page is single-source before the run; a later row's coordinator
+        # source makes it multi-source, so the earlier INFERRED row loses its anchor.
+        with tempfile.TemporaryDirectory() as tmp:
+            vault, pages = _wiki_with_vault(tmp)
+            (vault / "Web Articles" / "other.md").write_text("o\n", encoding="utf-8")
+            facts = [
+                {"fact": "First cross-source insight with no verbatim home.",
+                 "target": "agent-harness"},
+                {"fact": "Second cross-source insight with no verbatim home.",
+                 "target": "agent-harness", "sources": ["other"]},
+            ]
+            rows = cz.build_plan(facts, pages, vault, "syn")["rows"]
+            self.assertEqual(rows[1]["sources_to_add"], ["vault/Web Articles/other.md"])
+            self.assertIsNone(rows[0]["claim_id"])
+            self.assertIsNone(rows[1]["claim_id"])
+
+    def test_extracted_merge_to_multi_source_page_keeps_anchor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vault, pages = _wiki_with_vault(tmp)
+            pages["agent-harness"]["frontmatter"]["sources"].append(
+                "vault/Web Articles/other.md")
+            facts = [{"fact": "The orchestrator caps concurrency at 16 workers.",
+                      "target": "agent-harness"}]
+            row = cz.build_plan(facts, pages, vault, "syn")["rows"][0]
+            self.assertEqual(row["provenance"], "verbatim")
+            self.assertIsNotNone(row["claim_id"])
 
     def test_missing_synthesis_raises(self):
         with tempfile.TemporaryDirectory() as tmp:

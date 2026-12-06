@@ -65,21 +65,38 @@ Assign each fact a `target` slug, or `null` if no existing page is a genuine hom
 page it doesn't actually belong on just to avoid `null` — a precise `unhomed` report
 is more useful than a bad merge.
 
+Also give each fact its `sources`: the source-page slugs (a source page's slug is
+its vault file stem) that the synthesis cites **for that claim**, read off the
+citations in the paragraph you lifted it from. The planner uses them only if the
+fact turns out INFERRED; it never falls back to the synthesis's whole `sources:`
+list, so an INFERRED fact without them lands with no sources and is flagged.
+
 ### 5. Build the mechanical merge plan
-Write the routed facts to a temp file as a JSON list of `{"fact": "...", "target": "slug-or-null"}`
-and run the planner (creates `.claude/tmp/` if absent):
+Write the routed facts to a temp file as a JSON list of
+`{"fact": "...", "target": "slug-or-null", "sources": ["source-slug", ...]}` and run
+the planner (creates `.claude/tmp/` if absent):
 ```bash
 mkdir -p .claude/tmp
 cat > .claude/tmp/crystallize-facts.json <<'JSON'
-[ {"fact": "...", "target": "..."}, ... ]
+[ {"fact": "...", "target": "...", "sources": ["..."]}, ... ]
 JSON
 python "${CLAUDE_PLUGIN_ROOT}/scripts/crystallize.py" wiki <synthesis-slug> \
   --facts-json .claude/tmp/crystallize-facts.json --vault vault --json
 ```
 The planner returns, per fact, a `status` (`merge` / `already_present` / `unhomed`)
-and for merges: the trace-determined `tag` (""=EXTRACTED, or `*[INFERRED]*`),
-`provenance` (`verbatim`/`synthesized`), pinned `sources`, `sources_to_add`, a unique
-`claim_id`, and the ready-to-insert `claim_line`. It does NOT write anything.
+and for merges:
+- the trace-determined `tag` (""=EXTRACTED, or `*[INFERRED]*`) and `provenance`:
+  `verbatim` (the whole fact is in a source), `quoted` (a quoted span of ≥ 4 content
+  words is; the row carries a `quote_line`), or `synthesized`;
+- `sources`, `sources_to_add` and `source_basis`: `trace`, `coordinator` (your
+  per-fact `sources`), `fuzzy-evidence` (synthesis sources the fact overlaps), or
+  `none` (also `needs_sources: true`); `unresolved_sources` lists slugs it could not find;
+- `claim_id` and the ready-to-insert `claim_line`. `claim_id` is `null` (with an
+  `anchor_note`) for an INFERRED fact merged into a page that will cite more than one
+  source: no quote can pin it there, so `cascade_review` would flag the anchor
+  `unattributable`.
+
+It does NOT write anything.
 
 ### 6. Present the fan-out approval gate (HITL — non-skippable)
 Show the plan as a table the user can audit before any write:
@@ -90,15 +107,18 @@ Crystallizing [[<synthesis-slug>]] → N facts
 | # | Fact | → Page | Tag | Source(s) | claim-id |
 |---|------|--------|-----|-----------|----------|
 | 1 | <fact> | [[target]] | EXTRACTED | [[src]] | claim-… |
-| 2 | <fact> | [[target]] | INFERRED  | synth underlying | claim-… |
+| 2 | <fact> | [[target]] | EXTRACTED (quoted) | [[src]] + quote | claim-… |
+| 3 | <fact> | [[target]] | INFERRED  | [[src]] (coordinator) | — (multi-source page) |
+| 4 | <fact> | [[target]] | INFERRED  | ⚠ none: pass sources | claim-… |
 
 Already on target page (skipped): <fact> → [[page]]
 Unhomed (no existing page — not merged): <fact>
 
 Approve all / edit (drop #, retarget #, reword #) / cancel?
 ```
-Wait for the user's reply. Apply edits (drop, retarget → re-run step 5 for changed
-rows, reword) before writing. **Never write before approval** — this gate is the
+Wait for the user's reply. Apply edits (drop, retarget, reword, change sources) and
+re-run step 5 for the changed rows before writing: a source change can flip whether
+an INFERRED row keeps its anchor. **Never write before approval** — this gate is the
 whole backfire-mode protection.
 
 ### 7. Apply the approved merges inline
@@ -106,6 +126,9 @@ For each approved `merge` row, edit its target page:
 - Insert `claim_line` as a bullet under the most appropriate existing section
   (entity → `## Key attributes`; concept → `## Evidence` or the most relevant
   section; create the section only if none fits). Place it where it reads naturally.
+  Insert it as given: a row with `claim_id: null` gets no anchor, so don't add one.
+- If the row has a `quote_line`, put it on the line directly under the bullet
+  (required, not optional: it is what attributes a `quoted` fact for `cascade_review`).
 - Add each path in `sources_to_add` to the page's `sources:` frontmatter.
 - Bump the page's `last_updated:` to today; nudge `confidence:` upward only if a new
   corroborating source was added (same discipline as ingest edits).
@@ -140,9 +163,10 @@ fact was left unhomed and clearly deserves a page, suggest `/wiki-stub` or a fut
 ## Rules
 - **Merge-only.** Never auto-create a page in v1. Unhomed facts are reported, full stop.
 - **Human-gated.** The step-6 fan-out table is non-skippable. No writes before approval.
-- **Provenance is trace-determined, never guessed.** The planner pins EXTRACTED facts to
-  a specific verbatim source (∩ the synthesis's own sources — the S5 guard) and tags the
-  rest `*[INFERRED]*` against the synthesis's underlying sources. Don't override its tagging
+- **Provenance is trace-determined, never guessed.** The planner pins EXTRACTED facts
+  (whole-fact or quoted-span verbatim hits) to a specific source (∩ the synthesis's own
+  sources — the S5 guard) and tags the rest `*[INFERRED]*` against per-fact evidence,
+  never the synthesis's whole `sources:` list. Don't override its tagging or anchors
   by hand without a reason.
 - **Don't re-merge what the synthesis drew from.** Extraction (step 3) targets *novel*
   atomic facts; the dedup pass is a backstop, not the filter.
