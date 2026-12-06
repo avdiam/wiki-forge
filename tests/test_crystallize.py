@@ -72,6 +72,20 @@ class PresenceTests(unittest.TestCase):
     def test_absent_fact_not_present(self):
         self.assertFalse(cz.is_present("totally unrelated claim", "# P\n\nother text\n"))
 
+    def test_quoted_span_already_on_page_is_present(self):
+        # s156: the page already quotes the passage; only the framing words differ.
+        body = ('# P\n\n"Do not let the agent silently resolve contradictions by '
+                'blending both claims into a vague compromise. That creates smooth nonsense."\n')
+        fact = ('Glukhov warns against letting the agent "silently resolve contradictions '
+                'by blending both claims into a vague compromise," which he says creates '
+                'smooth nonsense.')
+        self.assertTrue(cz.is_present(fact, body))
+
+    def test_short_quoted_term_on_page_is_not_presence(self):
+        # A quoted label under the 4-content-word floor does not count as the fact.
+        body = "# P\n\nThe cockpit view shows runs.\n"
+        self.assertFalse(cz.is_present('Ramm calls the dashboard the "cockpit" view.', body))
+
 
 class AttributeFactTests(unittest.TestCase):
     def test_verbatim_extracted_pins_cited_source(self):

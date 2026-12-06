@@ -148,8 +148,15 @@ def is_present(fact: str, target_body: str) -> bool:
     Reuses `trace_claim.normalize` (lowercase, strip md noise, fold number-words,
     collapse whitespace) symmetrically, so a cosmetically-reformatted restatement
     of the fact is still caught and not merged as a duplicate.
+
+    A quoted span inside the fact (see `quoted_spans`) that is already on the page
+    also counts: the page quotes the same passage, and only the fact's framing
+    words are new (s156: a reworded Glukhov quote passed the whole-fact check).
     """
-    return trace_claim.normalize(fact) in trace_claim.normalize(target_body)
+    body = trace_claim.normalize(target_body)
+    if trace_claim.normalize(fact) in body:
+        return True
+    return any(trace_claim.normalize(span) in body for span in quoted_spans(fact))
 
 
 def quoted_spans(fact: str) -> list[str]:
