@@ -62,7 +62,33 @@ From `/wiki-summarize`:
 
 ### 2. Read the pages
 
-Read each page from the provided list in full. Note:
+**Outline first, in one call** over every page on the list (slugs or
+wiki-relative paths):
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/page_outline.py" <wiki> <page-1> <page-2> ...
+```
+
+Its first line names the pages under the size gate (20K chars) as "read in
+full": read those in full. Each large page (hubs run 20–125K chars) gets a
+block listing its frontmatter and H2 sections as 1-based inclusive line
+ranges with sizes. For a large page, **don't Read it whole**:
+
+- Read the frontmatter range and the lead (`(intro)` plus the first
+  definition/summary section), then only the sections that bear on the
+  question (survey mode: on the topic), with `offset` = start and
+  `limit` = end − start + 1.
+- For a big section with many `###` subsections (the usual `## Evidence`),
+  Grep the page `-n` for the question's key terms first, then read only the
+  subsections that hit.
+- Never read a large page top-down until the Read stops: the lower half goes
+  unread without any sign (s153: two librarians read a 740-line hub to line
+  333, then grepped).
+- Pages you add later (fallback sub-index, grep supplement, a template
+  brief) get the same treatment: run the script on them before reading.
+
+"Read in full" elsewhere in this playbook and its instruction files means
+this rule: whole for small pages, outline-guided for large ones. Note:
 
 - Their confidence levels
 - Their `last_updated` dates (older pages may be stale)

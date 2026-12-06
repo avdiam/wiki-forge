@@ -12,7 +12,10 @@ dispatched list and add nothing to it: subsetting would distort the audit, and
 supplementing would make the **Coverage gaps** section dishonest about what's
 actually in the wiki.
 
-**How deeply to read (two tiers, s144).**
+**How deeply to read (two tiers, s144).** "In full" below means the
+playbook's step 2 rule: run `page_outline.py` once over the dispatched list,
+read small pages whole and large ones by outline (frontmatter, lead, and
+every section bearing on the topic). Skimmed pages don't need an outline.
 - **Shape A (slug-anchored):** read every dispatched page in full. Neighbor
   order is by hop distance and slug, not relevance, so rank says nothing here.
 - **Shape B (hybrid), ranks 1–15:** read in full.

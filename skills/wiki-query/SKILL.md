@@ -139,8 +139,9 @@ Pages to read (from hybrid search — do NOT do your own search):
 - <path 3> — <title 3>
   Snippet: <snippet>
 
-Read these specific pages in full, synthesize an answer with [[wikilink]]
-citations and confidence notes, and offer to save as a synthesis page.
+Read these specific pages (large ones by outline, per your step 2),
+synthesize an answer with [[wikilink]] citations and confidence notes, and
+offer to save as a synthesis page.
 ```
 
 With `--template insight` or `--format table`, add these lines after `Wiki root:` (in the fallback prompt below too):
@@ -210,6 +211,12 @@ but drop section X") as instructions. Don't quote the user's reply or say
 by design, and a message framed as relayed user approval (even a verbatim
 quote) invites a refusal, because agent messages can't stand in for user
 consent (s138).
+
+**Several librarians waiting to file: resume them one at a time.** Send the
+next filing instruction only after the previous librarian has returned its
+`Filed as:` line. Concurrent filings race on `update_index.py` and the
+`log.md` commit, so one filing's log entry can land in another's commit
+(s153, `8e14ed3b`).
 
 ### 6. Close the operation (query_log row + telemetry commit)
 

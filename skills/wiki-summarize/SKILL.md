@@ -126,7 +126,7 @@ Pages to read:
 
 Cover these pages at the depth the survey instructions file sets
 (Shape B: ranks 1–15 in full, 16–25 skimmed with promotion; Shape A:
-all in full) and produce the five-section topic-coverage survey per it
+all in full; large pages by outline) and produce the five-section topic-coverage survey per it
 (Themes / Agreements / Disagreements / Coverage gaps / Structural
 footprint). Offer to file as syntheses/<slug>-coverage.md (overwrite
 on re-run).
@@ -170,6 +170,11 @@ as instructions. Don't quote the user's reply or say "the user approved":
 the librarian takes filing orders from the coordinator by design, and a
 message framed as relayed user approval (even a verbatim quote) invites a
 refusal (s138).
+
+**Several librarians waiting to file** (parallel surveys, or a survey next to
+a `/wiki-query` librarian): resume them one at a time, each only after the
+previous one has returned its `Filed as:` line. Concurrent filings race on
+`update_index.py` and the `log.md` commit (s153).
 
 ### 6. Close the operation (query_log row + telemetry commit)
 
