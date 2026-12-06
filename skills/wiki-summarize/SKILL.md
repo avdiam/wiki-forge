@@ -19,7 +19,8 @@ material on a topic:
 
 **Two-shape retrieval.** Shape A (slug-anchored): when `<topic>` resolves to an
 existing page slug, retrieval = the anchor page + its depth-1 wikilink neighbors
-(via `${CLAUDE_PLUGIN_ROOT}/scripts/graph_query.py`). Shape B (fuzzy): otherwise, retrieval =
+(via `${CLAUDE_PLUGIN_ROOT}/scripts/graph_query.py`), capped at 25 pages ranked by topic
+relevance on a hub. Shape B (fuzzy): otherwise, retrieval =
 top-25 hybrid-search results (via `${CLAUDE_PLUGIN_ROOT}/scripts/hybrid_search.py`). Auto-detect.
 
 **Always dispatches the librarian** (no inline path). Surveys benefit from
@@ -49,7 +50,7 @@ call does it. The topic goes in on stdin through a single-quoted heredoc, so
 literally; don't pre-escape:
 
 ```bash
-python "${CLAUDE_PLUGIN_ROOT}/scripts/graph_query.py" <wiki> retrieve --topic-stdin <<'TOPIC_EOF'
+PYTHONPATH="${CLAUDE_PLUGIN_DATA}/pylib" python "${CLAUDE_PLUGIN_ROOT}/scripts/graph_query.py" <wiki> retrieve --topic-stdin <<'TOPIC_EOF'
 <topic>
 TOPIC_EOF
 ```
@@ -72,8 +73,21 @@ in the relay (rare; signals graph drift) but proceed with the resolved pages.
 - `retrieval_shape = "slug-anchored"`, `coverage_anchor_slug = <resolved slug>`.
 - Page list = anchor + depth-1 neighbors. Sort: anchor first, then neighbors in
   the order returned by `neighbors_within` (sorted by hop-distance asc, slug asc).
+  The anchor's own `<slug>-coverage` report (the page a re-run overwrites) is
+  never in the list.
 - Page paths come from the script (it scans `pages/<type>/` once); the
   librarian receives paths directly, no Glob round-trips needed.
+- **Hub cap (s155).** When anchor + neighbors exceed 25 (the SHAPE_A line's
+  third field), the script ranks the neighbors by topic relevance: a hybrid
+  search of the anchor's title over the whole wiki, intersected with the
+  neighbor set, or Jaccard neighborhood overlap if search can't run. The
+  output then has marker lines. `# RANKED_BY <mode>` comes first. Next come
+  the anchor and ranks 2–15, which are read in full. `# SKIM` precedes ranks
+  16–25, which are skimmed with promotion. The last line is
+  `# BEYOND_CAP <n>: slug, …`: these neighbors are listed for Structural
+  footprint and not read. Pass the tiers through to the librarian as the
+  step 4 prompt shows. Without the marker lines (25 pages or fewer), every
+  page is read in full, as before.
 - **Orphan case** (anchor exists but 0 neighbors): proceed with the single page.
   The five-section survey will surface the isolation honestly in **Structural footprint**.
 
@@ -124,9 +138,15 @@ Pages to read:
 - <path 2> — ...
 - ...
 
+Skim tier (ranks 16–25; Shape B always, Shape A only when capped):
+- <path 16> — ...
+
+Beyond the cap (Shape A only, listed, not read; <n> pages, ranked by <mode>):
+<the BEYOND_CAP slug list, verbatim>
+
 Cover these pages at the depth the survey instructions file sets
-(Shape B: ranks 1–15 in full, 16–25 skimmed with promotion; Shape A:
-all in full; large pages by outline) and produce the five-section topic-coverage survey per it
+(ranks 1–15 in full, the skim tier skimmed with promotion; an uncapped
+Shape A list all in full; large pages by outline) and produce the five-section topic-coverage survey per it
 (Themes / Agreements / Disagreements / Coverage gaps / Structural
 footprint). Offer to file as syntheses/<slug>-coverage.md (overwrite
 on re-run).
@@ -179,8 +199,9 @@ previous one has returned its `Filed as:` line. Concurrent filings race on
 ### 6. Close the operation (query_log row + telemetry commit)
 
 Pipe the librarian's result verbatim. The script parses `Pages consulted:
-[[…]]`, `Pages skimmed:` / `Pages promoted:` (Shape B read split; absent →
-null) and `Filed as:` (`Not filed` → null) from the footer and the cost
+[[…]]`, `Pages skimmed:` / `Pages promoted:` (the two-tier read split: Shape B,
+and Shape A when capped; absent → null), `Pages beyond cap:` (capped Shape A
+only → `pages_beyond_cap`) and `Filed as:` (`Not filed` → null) from the footer and the cost
 fields from `<usage>` plus the transcript (duration falls back to the
 transcript if no block arrived). It commits the row on its own as
 `summarize: telemetry` (explicit path, never `git add .`).
@@ -239,3 +260,9 @@ Filed as: syntheses/<slug>-coverage.md   (or: Not filed)
   something substantive (rule in `references/librarian-survey.md`). The
   `pages_skimmed` / `pages_promoted` telemetry fields are the tuning data for
   the 15 cutoff.
+- **Shape A cap at 25 (s155).** A hub's depth-1 neighborhood can run past 100
+  pages. The s153 `llm-wiki-pattern` survey dispatched 110 pages, the
+  librarian fully read about 22 of them, and it cost 227K non-cached tokens.
+  Above 25 pages, `retrieve` ranks the neighbors by topic and applies the same
+  two-tier read. The rest are named in Structural footprint and counted in
+  `pages_beyond_cap`. Pass `--cap 0` only to reproduce an uncapped survey.

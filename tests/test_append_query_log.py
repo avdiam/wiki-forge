@@ -126,6 +126,7 @@ class DirectRowTests(unittest.TestCase):
         self.assertIsNone(row["format"])
         self.assertIsNone(row["pages_skimmed"])
         self.assertIsNone(row["pages_promoted"])
+        self.assertIsNone(row["pages_beyond_cap"])
 
     def test_survey_read_split_fields(self):
         # s144: summarize rows record which pages were skimmed vs promoted; "" → [].
@@ -137,6 +138,16 @@ class DirectRowTests(unittest.TestCase):
         row = _rows(wiki)[0]
         self.assertEqual(row["pages_skimmed"], ["b", "c"])
         self.assertEqual(row["pages_promoted"], [])
+
+    def test_pages_beyond_cap(self):
+        # s155: a capped Shape A survey records how many neighbors went unread.
+        wiki = _wiki()
+        rc = aql.main(["--wiki", str(wiki), "--query-skill", "summarize", "--query", "hub",
+                       "--search-mode", "slug-anchored", "--pages-consulted", "a,b",
+                       "--pages-skimmed", "b", "--pages-promoted", "", "--pages-beyond-cap", "86",
+                       "--duration-ms", "9"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(_rows(wiki)[0]["pages_beyond_cap"], 86)
 
 
 class TemplateRowTests(unittest.TestCase):

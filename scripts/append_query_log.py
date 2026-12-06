@@ -40,7 +40,7 @@ Row schema:
       "query_variations": ["retrieval-augmented generation", "RAG pipeline"],
       "search_mode": "hybrid",
       "pages_consulted": ["rag", "llm-wiki-pattern"],
-      "pages_skimmed": null, "pages_promoted": null,
+      "pages_skimmed": null, "pages_promoted": null, "pages_beyond_cap": null,
       "top_score": 0.82,
       "filed_as": null,
       "total_tokens": null, "input_tokens": null,
@@ -80,6 +80,9 @@ pages the librarian grep-scanned but did not read in full; `pages_promoted`
 lists tail pages it scanned, found substantive and then read in full. Full
 reads = `pages_consulted` minus `pages_skimmed`. Both are `null` when the
 footer omits them (every non-summarize row, and summarize rows before s144).
+Shape A carries them too when its read set was capped (s155); then
+`pages_beyond_cap` counts the anchor's neighbors ranked past the 25-page cap
+and listed, not read (`null` when no cap applied).
 
 `query_variations` is the JSON array of paraphrase variations
 `/wiki-query` passed to `hybrid_search.py`'s `--queries-json` flag,
@@ -193,6 +196,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                    help="Survey: comma slugs grep-scanned, not read in full (null if omitted)")
     p.add_argument("--pages-promoted", default=None,
                    help="Survey: comma slugs scanned then promoted to a full read (null if omitted)")
+    p.add_argument("--pages-beyond-cap", type=optional_int, default=None,
+                   help="Survey Shape A: neighbors ranked past the read cap, listed not read (null if no cap)")
     p.add_argument("--top-score", type=optional_float, default=None, help="Normalized [0,1]; null on inline")
     p.add_argument("--filed-as", type=optional_str, default=None, help="Synthesis slug if filed, else null")
     p.add_argument("--total-tokens", type=optional_int, default=None, help="From <usage>; null on Path A")
@@ -248,6 +253,7 @@ def build_row(args: argparse.Namespace) -> dict:
         "pages_consulted": split_slugs(args.pages_consulted),
         "pages_skimmed": None if args.pages_skimmed is None else split_slugs(args.pages_skimmed),
         "pages_promoted": None if args.pages_promoted is None else split_slugs(args.pages_promoted),
+        "pages_beyond_cap": args.pages_beyond_cap,
         "top_score": args.top_score,
         "filed_as": args.filed_as,
         "total_tokens": args.total_tokens,

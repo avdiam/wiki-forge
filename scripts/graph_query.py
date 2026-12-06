@@ -7,12 +7,15 @@ Imports build_graph from graph_analyzer; shares the same parser so any
 build_graph improvement (e.g., the future `include_typed_edges` flag for
 Tier-3 typed traversal) propagates here for free.
 
-Pure stdlib — no external dependencies.
+Pure stdlib — no external dependencies. (`retrieve` over a capped hub
+imports hybrid_search lazily to rank neighbors by topic; without its
+deps that falls back to BM25 inside hybrid_search, or to Jaccard here.)
 
 Usage:
     python graph_query.py <wiki-root> path <slug-a> <slug-b> [--json]
     python graph_query.py <wiki-root> neighbors <slug> [--depth N] [--json]
     python graph_query.py <wiki-root> subgraph <slug> [--json]
+    python graph_query.py <wiki-root> retrieve [<topic> | --topic-stdin] [--cap N]
 
 Exit codes:
     0  ok (result printed; may be empty for disconnected/no-neighbors cases)
@@ -271,14 +274,91 @@ def cmd_subgraph(args: argparse.Namespace) -> int:
     return 0
 
 
+FULL_TIER = 15  # ranks 1..15 read in full (the Shape B s144 cutoff, shared)
+
+
+def _jaccard_rank(adj: dict[str, set[str]], anchor: str, neighbors: list[str]) -> list[str]:
+    """Neighbors by Jaccard overlap of their adjacency with the anchor's.
+
+    Overlap penalizes generic hubs (large union), so pages that share the
+    anchor's neighborhood rank first. Ties: more shared neighbors, then slug.
+    """
+    a = adj.get(anchor, set())
+
+    def key(s: str):
+        b = adj.get(s, set())
+        union = a | b
+        shared = len(a & b)
+        return (-(shared / len(union) if union else 0.0), -shared, s)
+
+    return sorted(neighbors, key=key)
+
+
+def _anchor_title(wiki_root: Path, path: str | None, slug: str) -> str:
+    if path:
+        try:
+            from frontmatter import parse_frontmatter
+            title = parse_frontmatter((wiki_root / path).read_text(encoding="utf-8")).get("title")
+            if isinstance(title, str) and title.strip():
+                return title.strip()
+        except OSError:
+            pass
+    return slug.replace("-", " ")
+
+
+def rank_neighbors(
+    wiki_root: Path,
+    adj: dict[str, set[str]],
+    anchor: str,
+    neighbors: list[str],
+    queries: list[str],
+    method: str = "auto",
+) -> tuple[list[str], str]:
+    """Rank an anchor's neighbors by relevance to the topic.
+
+    `auto`/`hybrid`: hybrid_search over the whole corpus (no top-k cut before
+    fusion, so no [Search depth] truncation), intersected with the neighbor
+    set; neighbors it doesn't score keep their Jaccard order at the end.
+    Returns (ranked, ranked_by) where ranked_by is the search mode
+    (`hybrid` / `hybrid_zvec` / `bm25_only`) or `jaccard`. `auto` falls back
+    to Jaccard if the search can't run; `hybrid` raises instead.
+    """
+    by_jaccard = _jaccard_rank(adj, anchor, neighbors)
+    if method == "jaccard":
+        return by_jaccard, "jaccard"
+    try:
+        import contextlib
+        import io
+        from hybrid_search import search
+        with contextlib.redirect_stdout(io.StringIO()):  # keep our stdout parseable
+            result = search(wiki_root, queries, top_k=100_000)
+    except Exception:
+        if method == "hybrid":
+            raise
+        return by_jaccard, "jaccard"
+    wanted = set(neighbors)
+    ranked = list(dict.fromkeys(r["slug"] for r in result.get("results", []) if r.get("slug") in wanted))
+    seen = set(ranked)
+    ranked += [s for s in by_jaccard if s not in seen]
+    return ranked, str(result.get("search_mode") or "hybrid")
+
+
 def cmd_retrieve(args: argparse.Namespace) -> int:
     """Topic -> page set for /wiki-summarize (and /wiki-ask routing).
 
     If the topic resolves to an existing slug: `SHAPE_A <slug> <n_pages>
-    <inbound_count>`, then one wiki-relative path per page (anchor first, then
-    its neighbors within --depth hops). Otherwise: `SHAPE_B` (caller falls
-    back to hybrid search). Topic comes from argv or, with --topic-stdin, from
-    stdin verbatim (no shell escaping needed).
+    <inbound_count>`, then one wiki-relative path per page, anchor first.
+    `n_pages` is the anchor plus its neighbors within --depth hops. The
+    anchor's own coverage report (`<slug>-coverage`, which a re-run
+    overwrites) is left out of the read set.
+
+    Up to --cap pages: every page, neighbors by (hop, slug). Above the cap
+    (s155, [Hub survey cap]): neighbors ranked by topic relevance
+    (rank_neighbors), then `# RANKED_BY <mode>`, the anchor + ranks 2..15,
+    `# SKIM`, ranks 16..cap, and `# BEYOND_CAP <n>: slug, …` for the rest
+    (listed, not read). Otherwise `SHAPE_B` (caller falls back to hybrid
+    search). Topic comes from argv or, with --topic-stdin, from stdin
+    verbatim (no shell escaping needed).
     """
     raw = sys.stdin.read() if args.topic_stdin else (args.topic or "")
     nodes, outbound, inbound = build_graph(args.wiki_root)
@@ -298,10 +378,32 @@ def cmd_retrieve(args: argparse.Namespace) -> int:
             for md in type_dir.glob("*.md"):
                 slug_to_path[md.stem] = f"pages/{page_type}/{md.name}"
     adj = _undirected_adjacency(nodes, outbound, inbound)
-    pages = [slug] + [s for s, _ in neighbors_within(adj, slug, args.depth)]
-    print("SHAPE_A", slug, len(pages), len(inbound.get(slug, set())))
-    for s in pages:
-        print(slug_to_path.get(s, f"# UNRESOLVED:{s}"))
+    own_report = f"{slug}-coverage"
+    neighbors = [s for s, _ in neighbors_within(adj, slug, args.depth) if s != own_report]
+    n_pages = 1 + len(neighbors)
+    print("SHAPE_A", slug, n_pages, len(inbound.get(slug, set())))
+    path = lambda s: slug_to_path.get(s, f"# UNRESOLVED:{s}")  # noqa: E731
+    if args.cap <= 0 or n_pages <= args.cap:
+        for s in [slug] + neighbors:
+            print(path(s))
+        return 0
+    title = _anchor_title(args.wiki_root, slug_to_path.get(slug), slug)
+    queries = [title]
+    topic = raw.strip().strip("[]").strip()
+    if topic and topic.lower() not in {title.lower(), slug}:
+        queries.append(topic)
+    ranked, ranked_by = rank_neighbors(args.wiki_root, adj, slug, neighbors, queries, args.rank)
+    full = min(FULL_TIER, args.cap) - 1  # the anchor takes rank 1
+    skim = args.cap - 1 - full
+    print(f"# RANKED_BY {ranked_by}")
+    for s in [slug] + ranked[:full]:
+        print(path(s))
+    if skim > 0:
+        print("# SKIM")
+        for s in ranked[full:full + skim]:
+            print(path(s))
+    rest = ranked[full + skim:]
+    print(f"# BEYOND_CAP {len(rest)}: " + ", ".join(rest))
     return 0
 
 
@@ -345,6 +447,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     sp_ret.add_argument("topic", nargs="?", default=None)
     sp_ret.add_argument("--topic-stdin", action="store_true", help="Read the topic verbatim from stdin")
     sp_ret.add_argument("--depth", type=int, default=1, help="Hop limit (default 1)")
+    sp_ret.add_argument(
+        "--cap", type=int, default=25,
+        help="Read-set cap (default 25, the Shape B top-k; 0 = no cap). Above it, neighbors are "
+             "ranked by topic and split into full (ranks 1-15) / skim / beyond-cap tiers.",
+    )
+    sp_ret.add_argument(
+        "--rank", choices=["auto", "hybrid", "jaccard"], default="auto",
+        help="Ranking above the cap: auto = hybrid search, Jaccard if it can't run (default)",
+    )
     sp_ret.set_defaults(func=cmd_retrieve)
 
     return p.parse_args(argv)

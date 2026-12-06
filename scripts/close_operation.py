@@ -393,6 +393,9 @@ def close_query(a, wiki: Path, text: str, warnings: list) -> dict:
         if line is not None:  # absent footer line → null field; "none" → []
             split[flag] = ",".join(dict.fromkeys(stem(s) for s in re.findall(r"\[\[([^\]]+)\]\]", line)))
             argv += [flag, split[flag]]
+    beyond = re.match(r"\s*(\d+)", footer_value(text, "Pages beyond cap") or "")
+    if beyond:  # Shape A over the read cap (s155); absent → null
+        argv += ["--pages-beyond-cap", beyond.group(1)]
     if a.query_variations:
         argv += ["--query-variations", a.query_variations]
     if a.routed_from:

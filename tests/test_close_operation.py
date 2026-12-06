@@ -278,6 +278,18 @@ class TestCloseOverviewQueryAsk(unittest.TestCase):
         row = rows(self.repo.wiki, "query_log.jsonl")[-1]
         self.assertEqual((row["pages_skimmed"], row["pages_promoted"]), (["c"], []))
         self.assertEqual(out["pages_skimmed"], ["c"])
+        self.assertIsNone(row["pages_beyond_cap"])
+
+    def test_summarize_shape_a_beyond_cap_footer(self):
+        # s155 [Hub survey cap]: "Pages beyond cap: N" → pages_beyond_cap (int).
+        text = ("Survey.\n\nPages consulted: [[hub]], [[a]], [[b]]\nPages skimmed: [[b]]\n"
+                "Pages promoted: none\nPages beyond cap: 86\nFiled as: Not filed\n"
+                "<usage><duration_ms>1</duration_ms></usage>")
+        code, out = run_close(["summarize", "--wiki", str(self.repo.wiki), "--query", "hub",
+                               "--search-mode", "slug-anchored"], text)
+        self.assertEqual(code, 0, out)
+        row = rows(self.repo.wiki, "query_log.jsonl")[-1]
+        self.assertEqual((row["pages_skimmed"], row["pages_beyond_cap"]), (["b"], 86))
 
     def test_graph_row_committed(self):
         code, out = run_close(["graph", "--wiki", str(self.repo.wiki), "--query", "neighbors agents --depth 1",

@@ -7,19 +7,24 @@
 **Survey mode exception.** When the dispatch prompt sets `Survey mode: true`,
 the cap and the supplement-with-grep behavior do **not** apply. The dispatching
 `/wiki-summarize` skill has already produced the canonical page set via Shape A
-(slug-anchored neighbors) or Shape B (top-25 hybrid search). Cover the whole
-dispatched list and add nothing to it: subsetting would distort the audit, and
-supplementing would make the **Coverage gaps** section dishonest about what's
-actually in the wiki.
+(slug-anchored neighbors, capped at 25 on a hub) or Shape B (top-25 hybrid
+search). Cover the whole dispatched list and add nothing to it: subsetting
+would distort the audit, and supplementing would make the **Coverage gaps**
+section dishonest about what's actually in the wiki. The pages under
+"Beyond the cap" aren't in that list. Don't read them; they exist so
+**Structural footprint** can say what the cap left out.
 
 **How deeply to read (two tiers, s144).** "In full" below means the
 playbook's step 2 rule: run `page_outline.py` once over the dispatched list,
 read small pages whole and large ones by outline (frontmatter, lead, and
 every section bearing on the topic). Skimmed pages don't need an outline.
-- **Shape A (slug-anchored):** read every dispatched page in full. Neighbor
-  order is by hop distance and slug, not relevance, so rank says nothing here.
-- **Shape B (hybrid), ranks 1–15:** read in full.
-- **Shape B, ranks 16–25 — skim.** Per page: Read only the frontmatter and
+- **Shape A, no skim tier (25 pages or fewer):** read every dispatched page in
+  full. Neighbor order is by hop distance and slug, not relevance, so rank
+  says nothing here.
+- **Ranks 1–15 (Shape B, and capped Shape A):** read in full. On a capped
+  Shape A the anchor is rank 1 and the neighbors are ranked by topic
+  relevance.
+- **Skim tier, ranks 16–25 (Shape B, and capped Shape A).** Per page: Read only the frontmatter and
   summary (`limit: 15`), then one Grep over the page for the topic's key terms
   (`output_mode: content`, a few lines of context). Use what the skim shows
   for Themes, Coverage gaps (`verify`, `confidence`, `last_updated`) and
@@ -33,7 +38,11 @@ every section bearing on the topic). Skimmed pages don't need an outline.
   actually returned.
 
 Report the split in the footer (see § Footer below) and say it in one line of
-**Structural footprint** ("15 read in full, 10 skimmed, N promoted").
+**Structural footprint** ("15 read in full, 10 skimmed, N promoted"). On a
+capped Shape A, add the cap in the same line ("25 of 111 neighborhood pages
+covered; 86 beyond the cap, ranked by topic relevance and not read") and
+name the highest-ranked few beyond-cap pages, so the reader knows where to
+look next.
 
 ## Step 3: synthesis (replaces the prose body)
 
@@ -84,19 +93,22 @@ footprint** plainly — don't pad the survey with low-information themes.
 
 ## Footer
 
-The playbook's step 5 footer, plus two lines between `Pages consulted:` and
-`Filed as:` (Shape B only; omit both on Shape A):
+The playbook's step 5 footer, plus lines between `Pages consulted:` and
+`Filed as:`. Add the skimmed/promoted pair whenever a skim tier was
+dispatched (Shape B always, Shape A when capped); omit both on an uncapped
+Shape A. Add `Pages beyond cap:` only on a capped Shape A:
 
 ```text
-Pages consulted: [[page-1]], [[page-2]], …        (all dispatched pages)
+Pages consulted: [[page-1]], [[page-2]], …        (all dispatched pages, not the beyond-cap list)
 Pages skimmed: [[page-17]], [[page-19]], …        (skimmed, not promoted; or: none)
 Pages promoted: [[page-18]]                       (skimmed, then read in full; or: none)
+Pages beyond cap: 86                              (the BEYOND_CAP count; capped Shape A only)
 Filed as: …
 ```
 
 Same parser contract as the playbook's footer: own lines, exact phrasing,
 `[[wikilinks]]`. `close_operation.py` writes them to `pages_skimmed` /
-`pages_promoted` in the telemetry row.
+`pages_promoted` / `pages_beyond_cap` in the telemetry row.
 
 ## Step 4: offer to file
 
