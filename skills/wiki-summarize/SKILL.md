@@ -81,6 +81,9 @@ in the relay (rare; signals graph drift) but proceed with the resolved pages.
   third field), the script ranks the neighbors by topic relevance: a hybrid
   search of the anchor's title over the whole wiki, intersected with the
   neighbor set, or Jaccard neighborhood overlap if search can't run. The
+  score is weighted by page type: syntheses, comparisons and concepts count
+  in full, sources at 0.6, entities at 0.5 and other coverage reports at 0.3,
+  so the full tier favors pages that aggregate many sources. The
   output then has marker lines. `# RANKED_BY <mode>` comes first. Next come
   the anchor and ranks 2–15, which are read in full. `# SKIM` precedes ranks
   16–25, which are skimmed with promotion. The last line is

@@ -5,8 +5,9 @@ hop and slug, no markers); the anchor's own `<slug>-coverage` report is left
 out of the read set; above the cap the neighbors are ranked and split into
 anchor + ranks 2..15, `# SKIM` ranks 16..cap and a `# BEYOND_CAP <n>:` slug
 list; `--cap 0` disables the cap; the hybrid ranking is honored with unscored
-neighbors appended in Jaccard order; `auto` falls back to Jaccard when the
-search can't run.
+neighbors appended in Jaccard order; relevance is weighted by page type
+(aggregators over sources over entities, other coverage reports last);
+`auto` falls back to Jaccard when the search can't run.
 
 Run:  python run_tests.py   (from the tests dir; or run this file directly)
 """
@@ -135,7 +136,8 @@ class TestRankNeighbors(unittest.TestCase):
         def search(wiki_root, queries, top_k=5):
             print("noise on stdout")  # must not leak into retrieve's output
             return {"search_mode": "hybrid",
-                    "results": [{"slug": "n07"}, {"slug": "other"}, {"slug": "n06"}]}
+                    "results": [{"slug": "n07", "score": 0.9}, {"slug": "other", "score": 0.8},
+                                {"slug": "n06", "score": 0.5}]}
         self._fake_search(search)
         buf = io.StringIO()
         with redirect_stdout(buf):
@@ -155,6 +157,23 @@ class TestRankNeighbors(unittest.TestCase):
         self.assertEqual(ranked[:5], ["n00", "n01", "n02", "n03", "n04"])
         with self.assertRaises(RuntimeError):
             graph_query.rank_neighbors(self.wiki, self.adj, "hub", self.neighbors, ["Hub"], "hybrid")
+
+    def test_type_weights(self):
+        # n05 is a source (0.8 x 0.6 = 0.48), n06 an entity (0.9 x 0.5 = 0.45),
+        # n07 a concept (0.5); "rep" is another topic's coverage report (0.99 x 0.3).
+        paths = {f"n{i:02d}": f"pages/concepts/n{i:02d}.md" for i in range(8)}
+        paths.update(n05="pages/sources/n05.md", n06="pages/entities/n06.md",
+                     rep="pages/syntheses/rep.md")
+        d = self.wiki / "pages" / "syntheses"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "rep.md").write_text('---\ntitle: "R"\ntype: synthesis\nsubtype: coverage-report\n---\n',
+                                  encoding="utf-8")
+        self._fake_search(lambda *a, **k: {"search_mode": "hybrid", "results": [
+            {"slug": "rep", "score": 0.99}, {"slug": "n06", "score": 0.9},
+            {"slug": "n05", "score": 0.8}, {"slug": "n07", "score": 0.5}]})
+        ranked, _ = graph_query.rank_neighbors(self.wiki, self.adj, "hub", self.neighbors + ["rep"],
+                                               ["Hub"], slug_to_path=paths)
+        self.assertEqual(ranked[:4], ["n07", "n05", "n06", "rep"])
 
 
 if __name__ == "__main__":

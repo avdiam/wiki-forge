@@ -23,7 +23,9 @@ every section bearing on the topic). Skimmed pages don't need an outline.
   says nothing here.
 - **Ranks 1–15 (Shape B, and capped Shape A):** read in full. On a capped
   Shape A the anchor is rank 1 and the neighbors are ranked by topic
-  relevance.
+  relevance weighted toward aggregators (syntheses, comparisons, concepts).
+  Those pages cite many beyond-cap sources, so use their citations to tell
+  Themes and Agreements what lies past the cap.
 - **Skim tier, ranks 16–25 (Shape B, and capped Shape A).** Per page: Read only the frontmatter and
   summary (`limit: 15`), then one Grep over the page for the topic's key terms
   (`output_mode: content`, a few lines of context). Use what the skim shows

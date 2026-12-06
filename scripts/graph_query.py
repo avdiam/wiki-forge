@@ -277,21 +277,43 @@ def cmd_subgraph(args: argparse.Namespace) -> int:
 FULL_TIER = 15  # ranks 1..15 read in full (the Shape B s144 cutoff, shared)
 
 
-def _jaccard_rank(adj: dict[str, set[str]], anchor: str, neighbors: list[str]) -> list[str]:
-    """Neighbors by Jaccard overlap of their adjacency with the anchor's.
+# Survey read-set weights (s155): a survey wants coverage per page read, so
+# aggregators (which cite many sources) beat single sources and person stubs.
+# Another topic's coverage report is an audit, not material, so it sinks.
+TYPE_WEIGHT = {"syntheses": 1.0, "comparisons": 1.0, "concepts": 1.0, "sources": 0.6, "entities": 0.5}
+DEFAULT_WEIGHT = 0.5
+COVERAGE_REPORT_WEIGHT = 0.3
+
+
+def _jaccard_scores(adj: dict[str, set[str]], anchor: str, neighbors: list[str]) -> dict[str, float]:
+    """Jaccard overlap of each neighbor's adjacency with the anchor's.
 
     Overlap penalizes generic hubs (large union), so pages that share the
-    anchor's neighborhood rank first. Ties: more shared neighbors, then slug.
+    anchor's neighborhood score highest.
     """
     a = adj.get(anchor, set())
+    out = {}
+    for s in neighbors:
+        union = a | adj.get(s, set())
+        out[s] = len(a & adj.get(s, set())) / len(union) if union else 0.0
+    return out
 
-    def key(s: str):
-        b = adj.get(s, set())
-        union = a | b
-        shared = len(a & b)
-        return (-(shared / len(union) if union else 0.0), -shared, s)
 
-    return sorted(neighbors, key=key)
+def _type_weight(wiki_root: Path, rel_path: str | None) -> float:
+    """Weight by page type (its type dir); coverage reports get the floor."""
+    if not rel_path:
+        return DEFAULT_WEIGHT
+    parts = Path(rel_path).parts
+    w = TYPE_WEIGHT.get(parts[1], DEFAULT_WEIGHT) if len(parts) > 2 else DEFAULT_WEIGHT
+    if w > COVERAGE_REPORT_WEIGHT and parts[1:2] == ("syntheses",):
+        try:
+            from frontmatter import parse_frontmatter
+            fm = parse_frontmatter((wiki_root / rel_path).read_text(encoding="utf-8"))
+            if fm.get("subtype") == "coverage-report":
+                return COVERAGE_REPORT_WEIGHT
+        except OSError:
+            pass
+    return w
 
 
 def _anchor_title(wiki_root: Path, path: str | None, slug: str) -> str:
@@ -313,34 +335,40 @@ def rank_neighbors(
     neighbors: list[str],
     queries: list[str],
     method: str = "auto",
+    slug_to_path: dict[str, str] | None = None,
 ) -> tuple[list[str], str]:
-    """Rank an anchor's neighbors by relevance to the topic.
+    """Rank an anchor's neighbors for a survey read set.
 
-    `auto`/`hybrid`: hybrid_search over the whole corpus (no top-k cut before
-    fusion, so no [Search depth] truncation), intersected with the neighbor
-    set; neighbors it doesn't score keep their Jaccard order at the end.
-    Returns (ranked, ranked_by) where ranked_by is the search mode
-    (`hybrid` / `hybrid_zvec` / `bm25_only`) or `jaccard`. `auto` falls back
-    to Jaccard if the search can't run; `hybrid` raises instead.
+    Score = relevance x type weight (TYPE_WEIGHT). Relevance for
+    `auto`/`hybrid` is the hybrid_search score of the topic over the whole
+    corpus (no top-k cut before fusion, so no [Search depth] truncation);
+    for `jaccard` it is neighborhood overlap. Ties: Jaccard, then slug.
+    Returns (ranked, ranked_by): the search mode (`hybrid` / `hybrid_zvec`
+    / `bm25_only`) or `jaccard`. `auto` falls back to Jaccard if the search
+    can't run; `hybrid` raises instead.
     """
-    by_jaccard = _jaccard_rank(adj, anchor, neighbors)
-    if method == "jaccard":
-        return by_jaccard, "jaccard"
-    try:
-        import contextlib
-        import io
-        from hybrid_search import search
-        with contextlib.redirect_stdout(io.StringIO()):  # keep our stdout parseable
-            result = search(wiki_root, queries, top_k=100_000)
-    except Exception:
-        if method == "hybrid":
-            raise
-        return by_jaccard, "jaccard"
-    wanted = set(neighbors)
-    ranked = list(dict.fromkeys(r["slug"] for r in result.get("results", []) if r.get("slug") in wanted))
-    seen = set(ranked)
-    ranked += [s for s in by_jaccard if s not in seen]
-    return ranked, str(result.get("search_mode") or "hybrid")
+    jac = _jaccard_scores(adj, anchor, neighbors)
+    relevance, ranked_by = jac, "jaccard"
+    if method != "jaccard":
+        try:
+            import contextlib
+            import io
+            from hybrid_search import search
+            with contextlib.redirect_stdout(io.StringIO()):  # keep our stdout parseable
+                result = search(wiki_root, queries, top_k=100_000)
+            wanted = set(neighbors)
+            relevance = {}
+            for r in result.get("results", []):
+                if r.get("slug") in wanted and r["slug"] not in relevance:
+                    relevance[r["slug"]] = float(r.get("score") or 0.0)
+            ranked_by = str(result.get("search_mode") or "hybrid")
+        except Exception:
+            if method == "hybrid":
+                raise
+    paths = slug_to_path or {}
+    weight = {s: _type_weight(wiki_root, paths.get(s)) for s in neighbors}
+    ranked = sorted(neighbors, key=lambda s: (-relevance.get(s, 0.0) * weight[s], -jac[s], s))
+    return ranked, ranked_by
 
 
 def cmd_retrieve(args: argparse.Namespace) -> int:
@@ -353,8 +381,8 @@ def cmd_retrieve(args: argparse.Namespace) -> int:
     overwrites) is left out of the read set.
 
     Up to --cap pages: every page, neighbors by (hop, slug). Above the cap
-    (s155, [Hub survey cap]): neighbors ranked by topic relevance
-    (rank_neighbors), then `# RANKED_BY <mode>`, the anchor + ranks 2..15,
+    (s155, [Hub survey cap]): neighbors ranked by topic relevance x page
+    type (rank_neighbors), then `# RANKED_BY <mode>`, the anchor + ranks 2..15,
     `# SKIM`, ranks 16..cap, and `# BEYOND_CAP <n>: slug, …` for the rest
     (listed, not read). Otherwise `SHAPE_B` (caller falls back to hybrid
     search). Topic comes from argv or, with --topic-stdin, from stdin
@@ -392,7 +420,7 @@ def cmd_retrieve(args: argparse.Namespace) -> int:
     topic = raw.strip().strip("[]").strip()
     if topic and topic.lower() not in {title.lower(), slug}:
         queries.append(topic)
-    ranked, ranked_by = rank_neighbors(args.wiki_root, adj, slug, neighbors, queries, args.rank)
+    ranked, ranked_by = rank_neighbors(args.wiki_root, adj, slug, neighbors, queries, args.rank, slug_to_path)
     full = min(FULL_TIER, args.cap) - 1  # the anchor takes rank 1
     skim = args.cap - 1 - full
     print(f"# RANKED_BY {ranked_by}")
