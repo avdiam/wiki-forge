@@ -55,7 +55,7 @@ from frontmatter import parse_frontmatter  # noqa: E402
 STALE_SOURCE_DAYS = 180  # default; <wiki>/.meta/lint-config.json "stale_source_days" overrides
 TIMEOUT_SECONDS = 10
 MAX_RETRIES = 1
-USER_AGENT = "wiki-freshness-check/1.0 (+https://github.com/avdia/wiki)"
+USER_AGENT = "wiki-forge-freshness-check/1.0"
 
 # Domains that need the user's authenticated browser (paywalled / login-gated).
 # Skip with reason='requires_auth' (rows before 2026-11-05 carry the legacy

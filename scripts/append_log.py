@@ -3,9 +3,9 @@
 
 Each entry looks like:
 
-    ## [2026-04-15 14:30] ingest | Karpathy LLM Wiki gist
-    - Created: pages/sources/2026-04-15-karpathy-llm-wiki.md, pages/concepts/llm-wiki-pattern.md
-    - Updated: pages/concepts/rag.md, pages/entities/karpathy.md
+    ## [2026-04-15 14:30] ingest | On the Origin of Species summary
+    - Created: pages/sources/2026-04-15-origin-of-species-summary.md, pages/concepts/natural-selection.md
+    - Updated: pages/concepts/evolution.md, pages/entities/charles-darwin.md
     - Contradictions: 2
     - Commit: a1b2c3d
     - Note: optional freeform note

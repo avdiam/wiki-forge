@@ -9,13 +9,13 @@ Pages under the size gate are named on one line as "read in full".
 
     python page_outline.py <wiki> <page> [<page> ...] [--min-chars N]
 
-<page> is a slug (`agent-harness`) or a wiki-relative path
-(`pages/concepts/agent-harness.md`). Default gate: 20000 chars (~p90 page).
+<page> is a slug (`natural-selection`) or a wiki-relative path
+(`pages/concepts/natural-selection.md`). Default gate: 20000 chars (~p90 page).
 
 Output (one call covers every page of an ingest):
 
-    page_outline: 1 large (>= 20000 chars); read in full: mcp-vs-a2a, jsong
-    llm-wiki-pattern  pages/concepts/llm-wiki-pattern.md  126.1K chars, 738 lines
+    page_outline: 1 large (>= 20000 chars); read in full: lamarck-vs-darwin, gregor-mendel
+    evolution  pages/concepts/evolution.md  126.1K chars, 738 lines
       1-45      frontmatter (2.1K)
       46-48     (intro) (0.1K)
       49-70     ## Definition (1.9K)

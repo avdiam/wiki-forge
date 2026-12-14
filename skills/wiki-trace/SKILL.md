@@ -35,10 +35,10 @@ python "${CLAUDE_PLUGIN_ROOT}/scripts/trace_claim.py" vault "<quote | [[page-slu
 
 Examples:
 ```bash
-python "${CLAUDE_PLUGIN_ROOT}/scripts/trace_claim.py" vault "the harness matters more than the model"
-python "${CLAUDE_PLUGIN_ROOT}/scripts/trace_claim.py" vault "markdown beat the vector database" --max-results 3
+python "${CLAUDE_PLUGIN_ROOT}/scripts/trace_claim.py" vault "selection can act only on heritable variation"
+python "${CLAUDE_PLUGIN_ROOT}/scripts/trace_claim.py" vault "the finches diverged after reaching the islands" --max-results 3
 # Anchor input (A2) — pass --wiki so the page can be located for resolution:
-python "${CLAUDE_PLUGIN_ROOT}/scripts/trace_claim.py" vault "[[claude-code#claim-cc-agent-teams-2026]]" --wiki wiki
+python "${CLAUDE_PLUGIN_ROOT}/scripts/trace_claim.py" vault "[[charles-darwin#claim-cd-beagle-voyage-1831]]" --wiki wiki
 ```
 
 For anchor input, pass `--wiki <wiki-root>` so the page can be found under `wiki/pages/**`. (Without it the script falls back to the sibling `wiki/` dir of the vault root, which works for the standard layout but is explicit when passed.) Add `--json` for machine-readable output / downstream chaining (fuzzy payloads carry a per-result `tier` plus a `fuzzy_tiers` summary). Lower `--min-score` (default 0.5) to widen the fuzzy net when a verbatim trace misses; adjust `--strong-score` (default 0.75) to move the likely-verbatim-home tier boundary.

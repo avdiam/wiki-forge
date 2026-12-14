@@ -102,8 +102,8 @@ This avoids the token cost of spawning a subagent for small wikis.
 1. **Generate 3 paraphrase variations of the user's question** (Phase 2 — multi-query expansion). Produce them inline in this conversation as a JSON array. The goal is to widen recall against pages that use different vocabulary than the user's exact phrasing. Use these three angles, exactly one variation each:
 
    - **Paraphrase**: rewrite the question with different sentence structure but the same intent.
-   - **Alternate vocabulary**: substitute synonyms or domain-equivalent terms (e.g., "kv-cache" ↔ "prompt caching"; "harness" ↔ "agent runtime").
-   - **Acronym/expansion swap**: if the question contains an acronym, expand it; if it spells a term out, contract to the acronym (e.g., "RAG" ↔ "retrieval-augmented generation").
+   - **Alternate vocabulary**: substitute synonyms or domain-equivalent terms (e.g., "heart attack" ↔ "myocardial infarction"; "car" ↔ "automobile").
+   - **Acronym/expansion swap**: if the question contains an acronym, expand it; if it spells a term out, contract to the acronym (e.g., "WWII" ↔ "Second World War").
 
    Skip a variation only if the user's question doesn't admit it (e.g., no acronyms present → omit the third variation; pass N=2 or N=3 to the script). Don't pad with low-quality rephrasings — fewer good variations beat more weak ones.
 

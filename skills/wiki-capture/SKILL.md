@@ -154,7 +154,7 @@ Filename: `vault/<dest-dir>/<YYYY-MM-DD>-<slug>.md` (or `vault/<YYYY-MM-DD>-<slu
   - **Manual-drop carve-out:** if the user drops a file into `vault/` with an existing `YYYY-MM-DD-<slug>.md` filename (because the source they pulled it from was auto-named with publication date), do **not** rename to today's date. The capture-date convention applies *when this skill names the file*; manual drops are kept as-is unless the user explicitly requests renaming. This avoids "fixing" filenames that aren't broken and preserves the rare case where the user genuinely wants publication-date filing. (Filename hygiene — apostrophes, spaces, em-dashes — is a separate concern handled at the ingestor gate, not here.)
 - **Slug**: kebab-case, 3–5 words from the title.
 
-Example: `vault/Web Articles/2026-04-15-karpathy-llm-wiki.md`
+Example: `vault/Web Articles/2026-04-15-history-of-the-printing-press.md`
 
 Prepend frontmatter:
 

@@ -102,7 +102,7 @@ For each flag in `returned`:
 
 Three bucket-specific prompt shapes. Pick by `page_bucket`:
 
-**Bucket A — entity bio thinness (the domain profile's `person_category`, `ai-practitioners` in this wiki's `ai-tech` profile):**
+**Bucket A — entity bio thinness (the domain profile's `person_category`, `ai-practitioners` in the shipped `ai-tech` profile):**
 
 ```
 Find authoritative biographical sources for <page-title>. Bias toward, in order:
@@ -121,9 +121,9 @@ synthesize an answer — the user will evaluate and capture.
 
 ```
 Find primary-source corroboration for the following claim about <page-title>.
-Bias toward, in order: vendor official documentation, vendor GitHub repos,
-release notes / changelogs, named-publication technical reviews, peer-reviewed
-papers when applicable. Avoid: re-publishers, content-farm summaries, vague
+Bias toward, in order: the subject's own official documentation or
+publications (for software: vendor docs, official repos, release notes /
+changelogs), named-publication reviews, peer-reviewed papers when applicable. Avoid: re-publishers, content-farm summaries, vague
 secondary commentary.
 
 Specific verification target: <callout_text>
@@ -136,8 +136,8 @@ synthesize an answer — the user will evaluate and capture.
 
 ```
 Find primary-source corroboration for the following claim from a concept page.
-Bias toward, in order: peer-reviewed papers (arXiv / OpenReview / conference
-proceedings), vendor whitepapers, RFCs / IETF drafts / standards bodies,
+Bias toward, in order: peer-reviewed papers (journals, conference proceedings,
+preprint servers), official reports and whitepapers, standards bodies,
 deep-dive articles in named publications. Avoid: thin secondary summaries.
 
 Specific verification target: <callout_text>
@@ -211,7 +211,7 @@ inside it, so it fires on the silting tail without firing on clean rows
 where vendor docs were already classified. The script owns the math.
 
 **On `Y` — batch cascade-update flow.** For each listed domain (path prefix
-preserved, e.g. `github.com/anthropic`, `linkedin.com/in/<user>`):
+preserved, e.g. `github.com/<org>`, `linkedin.com/in/<user>`):
 
 1. Show the domain.
 2. Prompt: `tier? (1 / 2 / 3 / denylist / skip)`.

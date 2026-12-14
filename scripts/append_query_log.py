@@ -36,10 +36,10 @@ Row schema:
     {
       "timestamp": "2026-04-20T14:31:12",
       "query_skill": "query",
-      "query": "what is RAG",
-      "query_variations": ["retrieval-augmented generation", "RAG pipeline"],
+      "query": "what is natural selection",
+      "query_variations": ["Darwinian selection", "survival of the fittest"],
       "search_mode": "hybrid",
-      "pages_consulted": ["rag", "llm-wiki-pattern"],
+      "pages_consulted": ["evolution", "natural-selection"],
       "pages_skimmed": null, "pages_promoted": null, "pages_beyond_cap": null,
       "top_score": 0.82,
       "filed_as": null,
@@ -68,7 +68,7 @@ fields the block omits stay `null`.
 
 For `query_skill: "graph"`, `search_mode` and all six cost fields are
 `null`; `query` carries the raw subcommand + args
-(e.g., `"neighbors lethal-trifecta --depth 2"`).
+(e.g., `"neighbors natural-selection --depth 2"`).
 
 For `query_skill: "summarize"`, `search_mode` is `"slug-anchored"`
 (Shape A) or `"hybrid"` (Shape B). `filed_as` records the coverage
@@ -92,32 +92,32 @@ and listed, not read (`null` when no cap applied).
 Usage:
     # /wiki-query Path A
     python append_query_log.py --wiki <wiki-root> \
-        --query "what is RAG" --search-mode inline \
-        --pages-consulted "rag,llm-wiki-pattern" \
+        --query "what is natural selection" --search-mode inline \
+        --pages-consulted "evolution,natural-selection" \
         --duration-ms 8100
 
     # /wiki-graph
     python append_query_log.py --wiki <wiki-root> --query-skill graph \
-        --query "neighbors lethal-trifecta --depth 2" \
-        --pages-consulted "agent-harness,prompt-injection,..." \
+        --query "neighbors natural-selection --depth 2" \
+        --pages-consulted "charles-darwin,evolution,..." \
         --duration-ms 800
 
     # /wiki-summarize Shape A (slug-anchored)
     python append_query_log.py --wiki <wiki-root> --query-skill summarize \
-        --query "rag" --search-mode slug-anchored \
-        --pages-consulted "rag,agentic-rag,..." \
-        --filed-as "rag-coverage" \
+        --query "evolution" --search-mode slug-anchored \
+        --pages-consulted "evolution,speciation,..." \
+        --filed-as "evolution-coverage" \
         --total-tokens 18000 --tool-uses 14 --duration-ms 32000
 
     # /wiki-ask router row (the dispatched skill writes its own row separately)
     python append_query_log.py --wiki <wiki-root> --query-skill ask \
-        --query "what's near lethal-trifecta" \
+        --query "what's near natural-selection" \
         --routed-to graph --routing-clarifications 0 --duration-ms 1200
 
     # a graph row dispatched FROM the router (adds --routed-from to the normal call)
     python append_query_log.py --wiki <wiki-root> --query-skill graph \
-        --query "neighbors lethal-trifecta --depth 1" \
-        --pages-consulted "agent-harness,prompt-injection,..." \
+        --query "neighbors natural-selection --depth 1" \
+        --pages-consulted "charles-darwin,evolution,..." \
         --routed-from ask --duration-ms 800
 """
 

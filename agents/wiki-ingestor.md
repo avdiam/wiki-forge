@@ -97,8 +97,8 @@ file; carry them into step 3):
 - **Verbatim quotes to preserve.** 3–5 lines that should land word-for-word
   somewhere in the writes — mission-statement-grade framings, novel
   definitions, decision rules, the source's load-bearing claims. For each,
-  note its target home (e.g., *"to `pages/concepts/agent-harness.md` § Why it
-  matters"* or *"as epigraph on `pages/entities/deepseek-v4.md`"*). Short, dense
+  note its target home (e.g., *"to `pages/concepts/natural-selection.md` § Why it
+  matters"* or *"as epigraph on `pages/entities/charles-darwin.md`"*). Short, dense
   sources may yield fewer; record what you have, don't pad.
 
   **Mandatory coverage for new entities.** For every `CREATE pages/entities/<slug>.md`

@@ -145,7 +145,7 @@ From the source, derive a candidate list of:
 
 - Slug-shaped names (titles, named entities, tools, frameworks, models)
 - Acronyms and alternate names
-- Tag/alias keywords likely to overlap (e.g., `claude-code`, `mcp`, `agent-skills`, `prompt-caching`)
+- Tag/alias keywords likely to overlap (e.g., `photosynthesis`, `chlorophyll`, `calvin-cycle`, `light-reactions`)
 
 Run the Grep tool with `output_mode: "files_with_matches"` over `wiki/`. A
 single Grep call with an alternation pattern (`pattern1|pattern2|...`)
@@ -317,12 +317,12 @@ Present in the main chat in this exact format:
 >
 > ```
 > ### Proposed operations
-> - CREATE pages/entities/agent-studio.md — Google's low-code authoring environment
->   > "Agent Studio is Google's low-code visual authoring environment for
->   > AI agents on Google Cloud" — verbatim from source
+> - CREATE pages/entities/rosalind-franklin.md — chemist behind the DNA diffraction images
+>   > "Rosalind Franklin was an English chemist whose X-ray diffraction
+>   > images revealed the helical structure of DNA" — verbatim from source
 >   — single source; recommend verify: true
-> - CREATE pages/entities/adk-cicd.md — ADK CI/CD skill
->   > NO VERBATIM PHRASE FOUND — fold into [[google-adk]] § Skills instead
+> - CREATE pages/entities/photo-51.md — the 1952 diffraction photograph
+>   > NO VERBATIM PHRASE FOUND — fold into [[rosalind-franklin]] § Work instead
 > ```
 
 <conditional sections from references/plan-conditional.md go here, if any>

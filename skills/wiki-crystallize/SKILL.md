@@ -19,8 +19,8 @@ Phase-2 build-set stream #2; design `dev/2026-06-16-crystallization-v1-design.md
 
 **v1 scope (hard boundaries):**
 - **Manual trigger only.** No auto-firing on query completion — that collides with
-  the non-negotiable HITL takeaway gate, and the prior art ([[2026-03-26-claude-code-dream-auto-dream-never-lose-memory]]
-  Auto-Dream) ships auto-firing feature-flagged, not default. Deferred.
+  the non-negotiable HITL takeaway gate, and the prior art (Claude Code's
+  Auto-Dream memory consolidation) ships auto-firing feature-flagged, not default. Deferred.
 - **Merge-only.** Facts merge into EXISTING pages; a homeless fact is *reported*,
   never auto-created (honors the >3-sentence substantial-coverage threshold and the
   no-thin-stubs rule).

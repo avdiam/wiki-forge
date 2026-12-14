@@ -176,7 +176,7 @@ def pre_screen(wiki_root: Path, source_path: Path, vault_root: Path | None = Non
     # -- Check 3: keyword density against wiki tags --
     body_words = tokenize_body(text)
     body_word_set = set(body_words)
-    # Match against wiki tags (many are multi-word kebab-case like "agent-harness")
+    # Match against wiki tags (many are multi-word kebab-case like "natural-selection")
     domain_hits = body_word_set & wiki_tags
     # Also check if body words appear as substrings of wiki tags
     for word in body_words:

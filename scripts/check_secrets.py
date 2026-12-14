@@ -25,7 +25,7 @@ Pattern set is opt-in expandable via `<wiki>/.meta/secret-patterns.json`.
   SaaS integrations. Keep additions narrow — broad regexes degrade the
   signal-to-noise of HALT severity.
 
-The scanner is the parser-side application of the [[lethal-trifecta]]
+The scanner is the parser-side application of the lethal-trifecta
 "sanitize the untrusted-content leg" mitigation: categorically reliable
 for known patterns, no model dependency. Pure stdlib; no `--json`
 toggle (output is always JSON to stdout).

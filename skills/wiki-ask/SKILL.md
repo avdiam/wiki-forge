@@ -51,7 +51,7 @@ Match the query against these patterns, in order. The first match wins; nothing 
 ### 4. Resolve slugs + apply the three-class ambiguity policy
 Read queries are cheap and reversible, so the HITL bar is deliberately lower than for write operations — default-and-surface rather than interrogate. Handle ambiguity by *kind*:
 
-- **Class A — slug ambiguity** (e.g. "Karpathy" matches both `andrej-karpathy` and `karpathy-llm-wiki-pattern`): **ask** a single bounded multiple-choice clarification before dispatching, and count it (`routing_clarifications += 1`). Silent wrong-slug dispatch is invisible failure — the one case worth an interruption.
+- **Class A — slug ambiguity** (e.g. "Darwin" matches both `charles-darwin` and `darwins-finches`): **ask** a single bounded multiple-choice clarification before dispatching, and count it (`routing_clarifications += 1`). Silent wrong-slug dispatch is invisible failure — the one case worth an interruption.
 - **Class B — intent ambiguity** (e.g. "how does X connect to Y" — graph traversal or prose synthesis?): **do NOT ask.** Asking exposes the implementation distinction the router exists to hide. Default to the cheap dispatch (graph: ~1 s stdlib vs ~30K librarian tokens) and surface the escape line so the user can opt up:
   > For a synthesized explanation instead, re-ask: `/wiki-query 'explain how X connects to Y'`
 
@@ -63,7 +63,7 @@ Soft cap: **at most one** clarifying question per invocation. Never chain.
 ### 5. Announce the routing
 Always surface the translation inline before dispatching, so the decision is auditable and the user can override:
 
-> Routed to: `/wiki-graph neighbors lethal-trifecta --depth 1`
+> Routed to: `/wiki-graph neighbors natural-selection --depth 1`
 
 ### 6. Dispatch to the target skill
 Invoke the chosen skill via the **Skill tool** with the translated arguments (the established chaining mechanism — same shape as `/wiki-capture` → `/wiki-ingest` and `/wiki-lint` → `/wiki-overview`). The target skill owns its own work and writes its own telemetry row.

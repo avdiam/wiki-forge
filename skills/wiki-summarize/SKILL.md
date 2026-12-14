@@ -243,8 +243,8 @@ Filed as: syntheses/<slug>-coverage.md   (or: Not filed)
   fires silently. If not, Shape B fires silently. Never ask the user "is this a
   slug or a phrase?" — the resolution is mechanical.
 - **Slug ambiguity → ask once.** If the resolved slug clashes with another
-  resolvable slug (e.g., `karpathy` matches both `andrej-karpathy` and
-  `karpathy-llm-wiki-pattern`), ask a single bounded multiple-choice
+  resolvable slug (e.g., `darwin` matches both `charles-darwin` and
+  `darwins-finches`), ask a single bounded multiple-choice
   clarification before dispatching. Lifted from `/wiki-graph`'s convention.
 - **Empty Shape B = skill-side onramp.** Do not dispatch the librarian on zero
   hits. The dual-onramp output IS the answer.
@@ -264,7 +264,7 @@ Filed as: syntheses/<slug>-coverage.md   (or: Not filed)
   `pages_skimmed` / `pages_promoted` telemetry fields are the tuning data for
   the 15 cutoff.
 - **Shape A cap at 25 (s155).** A hub's depth-1 neighborhood can run past 100
-  pages. The s153 `llm-wiki-pattern` survey dispatched 110 pages, the
+  pages. One s153 hub survey dispatched 110 pages, the
   librarian fully read about 22 of them, and it cost 227K non-cached tokens.
   Above 25 pages, `retrieve` ranks the neighbors by topic and applies the same
   two-tier read. The rest are named in Structural footprint and counted in

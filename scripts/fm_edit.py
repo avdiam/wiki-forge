@@ -8,8 +8,8 @@ touched fields change; every other line keeps its exact text.
 
     python fm_edit.py <wiki> <page> [<page> ...] [ops]
 
-<page> is a slug (`agent-harness`) or a wiki-relative path
-(`pages/concepts/agent-harness.md`). Every op applies to every named page, so
+<page> is a slug (`natural-selection`) or a wiki-relative path
+(`pages/concepts/natural-selection.md`). Every op applies to every named page, so
 one call covers all EDIT pages of an ingest for the shared ops:
 
     --add-source PATH      append to `sources:` (deduplicated; repeatable)

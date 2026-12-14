@@ -35,9 +35,9 @@ If the user passed a question in plain English instead of a subcommand, classify
 
 When translating, surface the translation inline before invoking, so the dispatch is auditable:
 
-> Routed to: `/wiki-graph neighbors lethal-trifecta --depth 2`
+> Routed to: `/wiki-graph neighbors natural-selection --depth 2`
 
-If a slug doesn't resolve unambiguously (e.g., "Karpathy" matches both `andrej-karpathy` and `karpathy-llm-wiki-pattern`), ask a single bounded multiple-choice clarification before invoking. Fall through with a clear error if intent is genuinely vague.
+If a slug doesn't resolve unambiguously (e.g., "Darwin" matches both `charles-darwin` and `darwins-finches`), ask a single bounded multiple-choice clarification before invoking. Fall through with a clear error if intent is genuinely vague.
 
 ### 3. Run graph_query.py
 ```bash
@@ -46,9 +46,9 @@ python "${CLAUDE_PLUGIN_ROOT}/scripts/graph_query.py" <wiki> <op> <args>
 
 Examples:
 ```bash
-python "${CLAUDE_PLUGIN_ROOT}/scripts/graph_query.py" wiki path andrej-karpathy graphify
-python "${CLAUDE_PLUGIN_ROOT}/scripts/graph_query.py" wiki neighbors lethal-trifecta --depth 2
-python "${CLAUDE_PLUGIN_ROOT}/scripts/graph_query.py" wiki subgraph llm-wiki-pattern
+python "${CLAUDE_PLUGIN_ROOT}/scripts/graph_query.py" wiki path charles-darwin gregor-mendel
+python "${CLAUDE_PLUGIN_ROOT}/scripts/graph_query.py" wiki neighbors natural-selection --depth 2
+python "${CLAUDE_PLUGIN_ROOT}/scripts/graph_query.py" wiki subgraph evolution
 ```
 
 Add `--json` if the user asked for machine-readable output, or if downstream chaining wants structured fields.
@@ -73,7 +73,7 @@ The script appends the row and commits it on its own as `graph: telemetry`
 
 Notes:
 - The row's `query_skill` is `graph`, which distinguishes it from `/wiki-query` rows.
-- `--query` is the raw subcommand + args (e.g., `"neighbors lethal-trifecta --depth 2"`), not a question.
+- `--query` is the raw subcommand + args (e.g., `"neighbors natural-selection --depth 2"`), not a question.
 - `--pages-consulted` is the result set: path slugs for `path`; all neighbor slugs for `neighbors`. **For `subgraph`, cap the logged set** — pass the anchor slug plus at most the first 40 member slugs, and append a `+<N>-more` sentinel token when the component is larger (e.g. `--pages-consulted "rag,agent-harness,…,+632-more"`). A `subgraph` anchored in the giant component returns essentially the whole wiki (a `rag` anchor reaches 672 pages / 4403 edges), and writing all ~672 slugs bloats `query_log.jsonl` with a near-useless full-graph dump. The 40-node cap mirrors the >40-edge display truncation in step 4; the sentinel preserves the total count for any later analysis.
 - `search_mode` and all cost fields are null on graph rows (no retrieval model, no model call).
 - `--duration-ms` comes from the script's `duration_ms` field in `--json` output, OR a main-session wall-clock measurement if running without `--json`.
@@ -84,7 +84,7 @@ Notes:
 - **Read-only.** Never modify wiki pages.
 - **No librarian.** Graph queries are deterministic stdlib; do not dispatch a subagent.
 - **No synthesis.** The script's output is the answer. Don't paraphrase, summarize, or add framing — the user asked a structural question, not a prose question.
-- **Default depth = 1** for `neighbors`. The wiki is dense (363 pages, 2 components, hubs at 152/106/71 inbound) — depth-2 from a moderately-connected slug commonly reaches most of the graph (`agent-harness` measured at 120 pages depth-1 → 350 pages depth-2 = 96% of the corpus). Default-1 returns the immediate-neighborhood signal that's actually informative; users wanting wider scope opt in via `--depth 2` (or 3) explicitly. Mirrors the read-vs-write asymmetry already established for the Phase-2 router: default to the cheap/narrow option, let users opt into more.
+- **Default depth = 1** for `neighbors`. Wikis built this way are dense — depth-2 from a moderately-connected slug commonly reaches most of the graph (one measured hub went from 120 pages at depth 1 to 350 at depth 2, 96% of a 363-page corpus). Default-1 returns the immediate-neighborhood signal that's actually informative; users wanting wider scope opt in via `--depth 2` (or 3) explicitly. Mirrors the read-vs-write asymmetry already established for the Phase-2 router: default to the cheap/narrow option, let users opt into more.
 - **Slug ambiguity → ask once.** Single bounded multiple-choice; never chain follow-ups.
 - **Genuinely vague question → fall through.** If the user's input doesn't match any of the three subcommands and slug resolution can't disambiguate, suggest they re-ask via `/wiki-query` for prose synthesis.
 - **No edits to log.md.** Graph queries do not produce a `## [<timestamp>] <op>` log entry — `query_log.jsonl` is the audit trail for read operations. Same as `/wiki-query`.

@@ -458,7 +458,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=1,
         help=(
             "Hop limit (default 1). Default chosen for dense wikis where depth=2 "
-            "from a hub commonly reaches most of the graph (e.g., agent-harness at "
+            "from a hub commonly reaches most of the graph (e.g., one hub at "
             "106 inbound: depth-1 → 120 pages, depth-2 → 350/363). Pass --depth 2 or 3 "
             "for wider neighborhoods."
         ),

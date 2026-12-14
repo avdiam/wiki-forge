@@ -75,7 +75,7 @@ def _url_matches(host, path, entry):
 
     Path-prefix entries treat the first '/' as the host/path boundary.
     The path comparison prepends '/' to the entry-side path so that
-    'linkedin.com/in/' matches '/in/karpathy' but NOT 'linkedin.com/insights'.
+    'linkedin.com/in/' matches '/in/jane-doe' but NOT 'linkedin.com/insights'.
     """
     if entry.startswith("*."):
         suffix = entry[1:]  # ".edu" / ".gov"

@@ -18,13 +18,13 @@ Usage
 -----
 
     # Positional slugs:
-    python check_wikilinks.py <wiki> rag agent-skills google-adk
+    python check_wikilinks.py <wiki> evolution natural-selection charles-darwin
 
     # Bracketed wikilinks accepted; brackets are stripped:
     python check_wikilinks.py <wiki> '[[rag]]' '[[agent-skills]]'
 
     # Stdin (one slug per line, or whitespace-separated):
-    echo 'rag agent-skills google-adk' | python check_wikilinks.py <wiki> --stdin
+    echo 'evolution natural-selection charles-darwin' | python check_wikilinks.py <wiki> --stdin
 
     # Planned slugs from this ingest (treated as resolvable):
     python check_wikilinks.py <wiki> --planned new-page-1,new-page-2 \\

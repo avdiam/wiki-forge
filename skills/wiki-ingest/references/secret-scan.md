@@ -23,7 +23,7 @@ investigate or skip.
 visibility; absence-of-section is harder to audit than a positive
 all-clear.
 
-This is the parser-side application of [[lethal-trifecta]]'s
+This is the parser-side application of the lethal trifecta's
 "sanitize the untrusted-content leg" mitigation — categorically reliable
 for known credential prefixes (where regex is sufficient) but not a
 substitute for the capture-side discipline that keeps secrets out of the
