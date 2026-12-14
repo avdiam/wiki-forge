@@ -341,7 +341,7 @@ def rank_neighbors(
 
     Score = relevance x type weight (TYPE_WEIGHT). Relevance for
     `auto`/`hybrid` is the hybrid_search score of the topic over the whole
-    corpus (no top-k cut before fusion, so no [Search depth] truncation);
+    corpus (top_k = corpus size, so every neighbor gets a score);
     for `jaccard` it is neighborhood overlap. Ties: Jaccard, then slug.
     Returns (ranked, ranked_by): the search mode (`hybrid` / `hybrid_zvec`
     / `bm25_only`) or `jaccard`. `auto` falls back to Jaccard if the search

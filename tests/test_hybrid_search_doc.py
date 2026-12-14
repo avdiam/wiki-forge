@@ -125,5 +125,50 @@ class EmbeddingCacheTests(unittest.TestCase):
         self.assertEqual(self.calls, ["doc one"])
 
 
+class TopKPrefixTests(unittest.TestCase):
+    """`--top-k` only cuts the fused list; it never changes the order (s157).
+
+    Each ranker scores the whole corpus before RRF fusion, so the top 2 must
+    equal the first 2 of a deeper call. s153 suspected otherwise; a replay of
+    its query on the pre-s153 snapshot showed the same order at K=5 and K=25.
+    """
+
+    TOPICS = [
+        ("alpha", "Rollback on lint", "lint rollback transactional commit revert"),
+        ("beta", "Hash-pinned claims", "content hash claim anchor pinning drift"),
+        ("gamma", "Diff-scoped maintenance", "git diff incremental update lint"),
+        ("delta", "Log rollups", "operation log weekly rollup summary"),
+        ("eps", "Unrelated cooking", "pasta sauce garlic basil tomato"),
+        ("zeta", "Lint config", "lint rules config rollback threshold"),
+    ]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.wiki = Path(self.tmp.name)
+        concepts = self.wiki / "pages" / "concepts"
+        concepts.mkdir(parents=True)
+        for slug, title, body in self.TOPICS:
+            (concepts / f"{slug}.md").write_text(
+                f'---\ntitle: "{title}"\nsummary: "{body}"\n---\n\n# {title}\n\n{body} {body}\n',
+                encoding="utf-8")
+        self._semantic = hybrid_search.HAS_SEMANTIC
+        hybrid_search.HAS_SEMANTIC = False  # deterministic BM25 path, no model
+
+    def tearDown(self):
+        hybrid_search.HAS_SEMANTIC = self._semantic
+        self.tmp.cleanup()
+
+    def _slugs(self, queries, k):
+        return [r["slug"] for r in hybrid_search.search(self.wiki, queries, top_k=k)["results"]]
+
+    def test_single_query_prefix(self):
+        q = "lint rollback"
+        self.assertEqual(self._slugs(q, 2), self._slugs(q, 6)[:2])
+
+    def test_multi_query_rrf_prefix(self):
+        qs = ["lint rollback", "revert commits when lint regresses", "content hash anchors"]
+        self.assertEqual(self._slugs(qs, 2), self._slugs(qs, 6)[:2])
+
+
 if __name__ == "__main__":
     unittest.main()
