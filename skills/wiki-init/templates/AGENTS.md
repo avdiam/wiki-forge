@@ -8,10 +8,10 @@ Content lives in `pages/sources/`, `pages/concepts/`, `pages/entities/`, `pages/
 
 ## Page types
 
-- **Source summary** (`pages/sources/`) — one per vault file. Captures what the source says, without cross-source synthesis. Filename: same slug as the vault file (`2026-04-15-karpathy-llm-wiki.md`). **What counts as a source:** any file in a `vault/` content folder, except paths whose top-level segment under `vault/` starts with `.` or `_` (protocol files, Obsidian internals) and files with `not_a_source: true` in frontmatter.
-- **Concept** (`pages/concepts/`) — an idea, pattern, method or theory. Accumulates evidence from multiple sources; most retrieval happens here. Filename: kebab-case (`rag.md`, `prompt-caching.md`).
-- **Entity** (`pages/entities/`) — a specific named thing: person, tool, service, organization, product, model family. Filename: kebab-case (`claude-code.md`, `andrej-karpathy.md`).
-- **Comparison** (`pages/comparisons/`) — two competing approaches side by side. Filename: `a-vs-b.md` (`rag-vs-llm-wiki.md`). **Create whenever two entities or concepts occupy the same decision space, even if no single source contrasts them.** After adding or editing an entity/concept page, check whether its natural counterpart exists; if it does and no comparison page exists, create one. Also create one when a source explicitly compares, or surfaces competing claims.
+- **Source summary** (`pages/sources/`) — one per vault file. Captures what the source says, without cross-source synthesis. Filename: same slug as the vault file (`2026-04-15-origin-of-species-summary.md`). **What counts as a source:** any file in a `vault/` content folder, except paths whose top-level segment under `vault/` starts with `.` or `_` (protocol files, Obsidian internals) and files with `not_a_source: true` in frontmatter.
+- **Concept** (`pages/concepts/`) — an idea, pattern, method or theory. Accumulates evidence from multiple sources; most retrieval happens here. Filename: kebab-case (`natural-selection.md`, `photosynthesis.md`).
+- **Entity** (`pages/entities/`) — a specific named thing: person, tool, service, organization, product, model family. Filename: kebab-case (`hubble-space-telescope.md`, `charles-darwin.md`).
+- **Comparison** (`pages/comparisons/`) — two competing approaches side by side. Filename: `a-vs-b.md` (`lamarckism-vs-darwinism.md`). **Create whenever two entities or concepts occupy the same decision space, even if no single source contrasts them.** After adding or editing an entity/concept page, check whether its natural counterpart exists; if it does and no comparison page exists, create one. Also create one when a source explicitly compares, or surfaces competing claims.
 - **Synthesis** (`pages/syntheses/`) — a query result worth preserving ("save this answer" during `/wiki-query`, or a `/wiki-summarize` coverage report). Filename: kebab-case topic (`which-agent-framework-for-python.md`).
 
 ## Frontmatter (required on every page)
@@ -38,8 +38,8 @@ stale: false
 - **type** — one of the 5 page types.
 - **category** — one primary category (see Categories).
 - **summary** — ONE sentence (≤ ~25 words) that stands alone as a retrieval hint; the index uses it verbatim.
-- **tags** — the primary cross-axis retrieval mechanism. 3–8 per page: conceptual domain (`performance`, `security`), related techniques a searcher would type (`kv-cache`, `latency`), and use-case keywords (`production`, `evaluation`).
-- **aliases** — alternate names, acronyms, abbreviations, common misspellings. Always include the acronym if one exists, and the kebab-case form if the title has spaces (`"Retrieval-Augmented Generation"` → `[rag, rag-pipeline, retrieval-augmentation]`).
+- **tags** — the primary cross-axis retrieval mechanism. 3–8 per page: conceptual domain (`ecology`, `genetics`), related techniques a searcher would type (`radiocarbon-dating`, `field-sampling`), and use-case keywords (`conservation`, `teaching`).
+- **aliases** — alternate names, acronyms, abbreviations, common misspellings. Always include the acronym if one exists, and the kebab-case form if the title has spaces (`"Deoxyribonucleic Acid"` → `[dna, deoxyribonucleic-acid]`).
 - **confidence** — `1.0` canonical, multiple strong sources · `0.7–0.9` well supported, gaps · `0.5–0.6` preliminary, single source or contested · `< 0.5` speculative — MUST be flagged inline with `⚠ low confidence: <reason>`.
 - **sources** — every vault file that contributed. At least one required (stub pages excepted; see Stub pages).
 - **last_updated** — ISO date of last edit.
@@ -77,10 +77,10 @@ Append `{#claim-<slug>}` (slug `[a-z0-9-]+`, unique within the page) after the t
 Use quoted-flow strings, because bare `[[…]]` parses as a nested YAML list: `contradicts: ["[[slug-a]]", "[[slug-b]]"]`.
 
 ```yaml
-title: GPT-3
+title: Ford Model T
 type: entity
 status: deprecated
-superseded_by: ["[[gpt-4]]"]
+superseded_by: ["[[ford-model-a]]"]
 ```
 
 **Ingestor obligation.** When writing a `> [!WARNING] Contradiction Detected:` callout, also list the referenced pages in this page's `contradicts:` **and** add the inverse edge on each referenced page. For supersession, set `supersedes:` on the new page and `superseded_by:` + `status: deprecated` on the old one. Every wikilink in these fields must resolve to an existing page.
@@ -145,7 +145,7 @@ The ingestor creates **single-source stubs** in-band (takeaway-gate single-sourc
 
 ## Cross-references
 
-Use Obsidian `[[wikilinks]]` for every internal reference. Targets resolve by slug, not path: `[[rag]]` → `pages/concepts/rag.md`.
+Use Obsidian `[[wikilinks]]` for every internal reference. Targets resolve by slug, not path: `[[natural-selection]]` → `pages/concepts/natural-selection.md`.
 
 - **Validate before writing.** Run `${CLAUDE_PLUGIN_ROOT}/scripts/check_wikilinks.py` on the slugs you plan to link (pass slugs created in the same ingest via `--planned`). It returns `ok | planned | broken` per slug. **Never write a `[[slug]]` the helper marks `broken`**: render it as plain text instead.
 - **Link selectively.** Link only where understanding A genuinely changes how you see B; linking every plausible adjacency saturates hubs and turns the graph into noise.

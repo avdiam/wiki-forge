@@ -34,6 +34,11 @@ CLI (stdlib only; one JSON object on stdout):
                                    [--person-category C] [--trust HOST ...]
                                    [--force [--keep-classifier]]
     python domain_config.py profiles                        # list shipped profiles
+    python domain_config.py templates --wiki wiki --base ai-tech   # install schema files
+
+`templates` copies the /wiki-init schema files into a new wiki root: the
+profile's override from `skills/wiki-init/templates/profiles/<base>/` when one
+exists, else the shared, domain-neutral template. It refuses to overwrite.
 
 Exit codes: 0 ok, 1 no-op (entry already present/absent), 2 usage/config error.
 """
@@ -45,12 +50,16 @@ import json
 import os
 import re
 import sys
+from datetime import date
 from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 PROFILES_DIR = PLUGIN_ROOT / "profiles"
 DEFAULT_BASE = "generic"
 CONFIG_REL = Path(".meta") / "domain-config.json"
+TEMPLATES_DIR = PLUGIN_ROOT / "skills" / "wiki-init" / "templates"
+SCHEMA_FILES = ("CLAUDE.md", "AGENTS.md", "README.md", "WORKFLOWS.md",
+                "CATEGORIES.md", "SCHEMA_CHANGELOG.md")
 LIST_KEYS = (
     "head_preserving",
     "auth_required",
@@ -255,6 +264,33 @@ def init(wiki_root: Path, base: str, slug: str | None, description: str | None, 
     return cfg
 
 
+def template_sources(base: str) -> dict[str, Path]:
+    """Schema file name -> the template /wiki-init installs for `base`."""
+    load_profile(base)  # validates the name
+    out = {}
+    for name in SCHEMA_FILES:
+        override = TEMPLATES_DIR / "profiles" / base / name
+        out[name] = override if override.is_file() else TEMPLATES_DIR / name
+    return out
+
+
+def install_templates(wiki_root: Path, base: str, today: str | None = None) -> dict:
+    """Copy the schema files for `base` into a new wiki root. Never overwrites."""
+    if not wiki_root.is_dir():
+        raise DomainConfigError(f"wiki root does not exist: {wiki_root}")
+    sources = template_sources(base)
+    clash = [n for n in sources if (wiki_root / n).exists()]
+    if clash:
+        raise DomainConfigError(f"refusing to overwrite: {', '.join(clash)} already in {wiki_root}")
+    today = today or date.today().isoformat()
+    for name, src in sources.items():
+        data = src.read_bytes()
+        if name == "SCHEMA_CHANGELOG.md":
+            data = data.replace(b"<DATE>", today.encode())
+        (wiki_root / name).write_bytes(data)
+    return {name: src.relative_to(TEMPLATES_DIR).as_posix() for name, src in sources.items()}
+
+
 def _wiki_arg(value: str | None) -> Path:
     root = Path(value).resolve() if value else find_wiki_root()
     if root is None or not (root / "CLAUDE.md").is_file():
@@ -284,10 +320,18 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--keep-classifier", action="store_true",
                    help="with --force: carry over the existing add/remove layers")
     sub.add_parser("profiles")
+    s = sub.add_parser("templates")
+    s.add_argument("--wiki", required=True)
+    s.add_argument("--base", required=True)
     a = ap.parse_args(argv)
     try:
         if a.cmd == "profiles":
             print(json.dumps({"profiles": shipped_profiles()}))
+            return 0
+        if a.cmd == "templates":
+            root = Path(a.wiki).resolve()
+            print(json.dumps({"wiki": str(root), "base": a.base,
+                              "installed": install_templates(root, a.base)}))
             return 0
         root = _wiki_arg(a.wiki)
         if a.cmd == "show":

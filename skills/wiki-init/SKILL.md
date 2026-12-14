@@ -1,6 +1,6 @@
 ---
 name: wiki-init
-description: Bootstrap a new LLM Wiki vault in the current directory. Creates the wiki/ and vault/ folder structure, installs the schema files (CLAUDE.md, AGENTS.md, README.md, CATEGORIES.md) with custom domain categories injected into CATEGORIES.md, writes the domain profile (.meta/domain-config.json: base profile, trusted sources, people category) and the writing preferences from a short interview, seeds pages/indexes/log/overview, optionally sets up semantic search, and optionally sets up git. Helper scripts and subagents ship with the wiki-forge plugin and are NOT copied into the project (pure-consumption model). Refuses an existing wiki; `/wiki-init --reconfigure` redoes only its domain profile and writing preferences. Use when the user runs /wiki-init or asks to "set up a new wiki", "start an LLM wiki", or "create a knowledge base" in a project.
+description: Bootstrap a new LLM Wiki vault in the current directory. Creates the wiki/ and vault/ folder structure, installs the schema files from per-profile templates (generic: domain-neutral; ai-tech: AI examples and taxonomy) with seed categories for the domain in CATEGORIES.md, writes the domain profile (.meta/domain-config.json: base profile, trusted sources, people category) and the writing preferences from a short interview, seeds pages/indexes/log/overview, optionally sets up semantic search, and optionally sets up git. Helper scripts and subagents ship with the wiki-forge plugin and are NOT copied into the project (pure-consumption model). Refuses an existing wiki; `/wiki-init --reconfigure` redoes only its domain profile and writing preferences. Use when the user runs /wiki-init or asks to "set up a new wiki", "start an LLM wiki", or "create a knowledge base" in a project.
 disable-model-invocation: true
 ---
 
@@ -114,7 +114,7 @@ git config user.email
 
 **Invocation flags** (read from the user's `/wiki-init` arguments):
 
-- `--domain <profile>`: preselect the shipped base profile in step 3b
+- `--domain <profile>`: preselect the shipped base profile in step 3
   (`generic` or `ai-tech`; list them with `domain_config.py profiles`).
 - `--reconfigure`: redo only the domain profile and the writing preferences
   of an **existing** wiki. Skip straight to § Reconfigure mode below.
@@ -152,33 +152,24 @@ copy pages, logs or `.meta/*.jsonl` rows from another wiki.
 
 (No `wiki/.scripts/` — helper scripts ship with the wiki-forge plugin and run from `${CLAUDE_PLUGIN_ROOT}/scripts/`, not from inside the project.)
 
-### 3. Install the Schema and Workflows
+### 3. Choose the domain and install the schema
 
-The schema lives across five files since the 2026-05-13 decomposition. Four are verbatim copies (no per-install customization); one is customized at install time.
+The schema is six files: `CLAUDE.md` (one-line `@AGENTS.md` pointer, Claude Code's auto-load anchor), `AGENTS.md` (operational rules, frontmatter schema, page templates), `README.md` (human orientation), `WORKFLOWS.md` (manual-execution playbook for non-Claude-Code AI platforms), `CATEGORIES.md` (the category taxonomy) and `SCHEMA_CHANGELOG.md` (schema-version history; lint checks it against the `AGENTS.md` banner). The templates are per profile: `templates/` holds domain-neutral files, and `templates/profiles/<profile>/` holds a profile's own versions where it has them (`ai-tech` ships its AI examples and AI taxonomy).
 
-**Verbatim files (use `cp`):**
+1. **Ask the domain** unless the user already said it: *"What kind of knowledge base are you building? (e.g., AI Research, Cooking, Law, RPG Campaign)"* **Wait for the answer.**
+2. **Pick the base profile:** `generic` (domain-neutral: standards bodies, major news, low-signal hosts) or `ai-tech` (AI, LLMs, agents, developer tooling). Recommend one from the domain and confirm it; skip the question when `--domain` was given. The same choice is the domain profile's base in step 3b.
+3. **Install** the six files in one call (it picks each file's profile version, fills the changelog date, and refuses to overwrite):
 
-- `templates/CLAUDE.md` → `wiki/CLAUDE.md` (1-line `@-include` pointer to AGENTS.md; Claude Code's auto-load anchor)
-- `templates/AGENTS.md` → `wiki/AGENTS.md` (operational rules, frontmatter schema, page templates)
-- `templates/README.md` → `wiki/README.md` (human orientation, architecture, directory layout)
-- `templates/WORKFLOWS.md` → `wiki/WORKFLOWS.md` (manual-execution playbook for non-Claude-Code AI platforms)
+   ```bash
+   python "${CLAUDE_PLUGIN_ROOT}/scripts/domain_config.py" templates --wiki <wiki-root> --base <profile>
+   ```
 
-Use a single Bash `cp` for all four — faster and quieter than Read+Write per file:
-
-```bash
-TEMPLATES=<path-to-templates>
-cp $TEMPLATES/CLAUDE.md $TEMPLATES/AGENTS.md $TEMPLATES/README.md $TEMPLATES/WORKFLOWS.md wiki/
-```
-
-**Customized file (use Read+Write):** `templates/CATEGORIES.md` → `wiki/CATEGORIES.md`. This is the only schema file customized per install.
-
-- Ask the user: *"What kind of knowledge base are you building? (e.g., AI Research, Cooking, Law, RPG Campaign)"*
-- If they haven't provided this context, **wait for their answer**.
-- Based on their intended topic, generate a set of 5-7 logical seed categories — kebab-case slugs plus one-line descriptions, matching the bullet shape in the template.
-- **Include exactly one people category**, the type-axis category every person page goes in (default slug `people`; the user may rename it in step 3b). Describe it like the template's `ai-practitioners` bullet: one page per person, `first-last` slug, regardless of topical focus. Step 3b records its slug as the profile's `person_category`.
-- **Find the template:** Run Glob for `**/wiki-init/templates/CATEGORIES.md` to locate it. Read it in full.
-- Using a find-and-replace, overwrite the default AI-centric authoritative category list (the bullets between the `## Authoritative category list` header and the next `##` header) with your newly generated custom categories. **Preserve the parser-compatible format exactly:** `` - `<slug>` — <description> ``. `lint_wiki.py`'s `load_authoritative_categories` parses this section at runtime — any deviation from the heading or bullet shape breaks category enforcement.
-- Write the customized content to `wiki/CATEGORIES.md`.
+   Exit 2 prints `{"error": …}` (unknown profile, a schema file already present).
+4. **Seed the categories** in `wiki/CATEGORIES.md` (the bullets between `## Authoritative category list` and the next `##` header):
+   - **`ai-tech`:** the AI taxonomy is installed, with `ai-practitioners` as its people category. Show the slugs and ask whether to keep them (the default) or adjust; Edit only what the user changes.
+   - **`generic`:** the list holds only `people` and a `general` placeholder. Generate 5–7 seed categories for the user's domain (kebab-case slugs plus one-line descriptions) and replace the `general` bullet with them.
+   - **Keep exactly one people category**, the type-axis category every person page goes in (`people` or `ai-practitioners` as installed; the user may rename it in step 3b). Step 3b records its slug as the profile's `person_category`.
+   - **Preserve the parser-compatible format exactly:** `` - `<slug>` — <description> ``. `lint_wiki.py`'s `load_authoritative_categories` parses this section at runtime; any deviation from the heading or bullet shape breaks category enforcement.
 
 **IDE pointer files:**
 
@@ -209,17 +200,14 @@ answer. Don't re-ask what step 3 already settled:
 1. **Domain:** a kebab-case slug and a one-line description, derived from the
    step-3 answer (e.g. `home-cooking` / "Home cooking: techniques, recipes,
    equipment"). Show it for confirmation.
-2. **Base profile:** `generic` (domain-neutral: standards bodies, major news,
-   low-signal hosts) or `ai-tech` (AI, LLMs, agents, developer tooling).
-   Recommend one from the domain. Skip the question when `--domain` was given.
-3. **Trusted sources (optional):** hosts the user considers authoritative
+2. **Trusted sources (optional):** hosts the user considers authoritative
    (journals, official docs, reference sites). They seed the top credibility
    tier. Hosts, `*.tld` wildcards or `host/path` prefixes; URLs are fine (the
    script normalizes them).
-4. **People category:** the slug of step 3's people category (default
-   `people`). If the user renames it, rename the bullet in `wiki/CATEGORIES.md`
-   too, so the two always match.
-5. **Writing preferences:** show the defaults from the `## Writing preferences`
+3. **People category:** the slug of step 3's people category (`people`, or
+   `ai-practitioners` on `ai-tech`). If the user renames it, rename the bullet
+   in `wiki/CATEGORIES.md` too, so the two always match.
+4. **Writing preferences:** show the defaults from the `## Writing preferences`
    section of `wiki/AGENTS.md` (US English, neutral tone, no first person, terse,
    ISO dates, exact numbers, em dashes allowed) and ask which to change.
 
@@ -250,7 +238,7 @@ writing preferences, never pages, indexes, logs or telemetry.
 2. Show the current state: `python "${CLAUDE_PLUGIN_ROOT}/scripts/domain_config.py" show --wiki <wiki-root>`
    (base, domain, person category, list sizes; the wiki's own additions are in
    `.meta/domain-config.json`) and the current § Writing preferences bullets.
-3. Ask the step-3b questions with the **current** values as defaults.
+3. Ask the base profile (step 3) and the step-3b questions with the **current** values as defaults.
 4. Apply only what changed:
    - Base, domain or person category changed: re-run `init` with the new
      values plus `--force --keep-classifier` (and `--trust` for any new hosts).
@@ -258,7 +246,10 @@ writing preferences, never pages, indexes, logs or telemetry.
      `init` writes them fresh and falls back to the base profile's values.
      `--keep-classifier` carries the wiki's existing add/remove layers over, so
      its confirmed decisions survive. Compare `show` before and after and
-     report what changed.
+     report what changed. A base change swaps only the credibility lists: the
+     installed schema files are the wiki's own and stay as they are, so say
+     so if the new base's taxonomy would fit better (adopting it is a
+     CATEGORIES.md schema change).
    - New trusted hosts only: `domain_config.py add --wiki <wiki-root> credibility_tier_1 <host>` per host.
    - Person category changed: it must already be a category in
      `wiki/CATEGORIES.md`. Adding or renaming a category is a schema change
@@ -280,7 +271,7 @@ truth for the machinery, zero mirror tax. The schema/content files (Step 3) and
 navigation files (Step 6) are still written per-project because they are
 per-wiki content — only the *machinery* (scripts, agents) lives in the plugin.
 
-**Reserve Read+Write for files that get customized at install** — currently just `CATEGORIES.md` (seed-category find-and-replace, per Step 3). The other schema files — `CLAUDE.md`, `AGENTS.md`, `README.md`, `WORKFLOWS.md` — are verbatim and go through `cp` (Step 3).
+**Reserve Read+Write for files that get customized at install** — currently just `CATEGORIES.md` (seed categories, per Step 3). The other schema files — `CLAUDE.md`, `AGENTS.md`, `README.md`, `WORKFLOWS.md`, `SCHEMA_CHANGELOG.md` — install verbatim from the profile's templates (Step 3).
 
 ### 5. Optional: Semantic search setup
 
@@ -395,7 +386,7 @@ Tell the user:
 
 - Never write over an existing wiki: refuse, and point to `--reconfigure` (profile + writing preferences only). No reset or wipe option
 - Always write `.meta/domain-config.json` (step 3b); a new wiki starts with no other `.meta/` content
-- Always install the schema files — `CLAUDE.md` + `AGENTS.md` + `README.md` + `CATEGORIES.md` collectively ARE the schema; none optional
+- Always install the schema files with `domain_config.py templates` — `CLAUDE.md` + `AGENTS.md` + `README.md` + `WORKFLOWS.md` + `CATEGORIES.md` + `SCHEMA_CHANGELOG.md` collectively ARE the schema; none optional
 - Helper scripts and subagents ship with the wiki-forge plugin — NOT installed per-project; the `/wiki-*` skills invoke scripts via `${CLAUDE_PLUGIN_ROOT}/scripts/`
 - All navigation files (master index, sub-indices, log, overview) must exist
 - The seed categories in `CATEGORIES.md` should match the user's domain — don't force AI defaults

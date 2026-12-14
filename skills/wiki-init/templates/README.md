@@ -36,13 +36,13 @@ All three are maintained by scripts or agents; never hand-edit them.
   - [[slug]] — one-line description `[aka: alt-name, acronym | tags: topic, domain, technique]` _(confidence: 0.8, sources: 3)_
   ```
 
-  The `aka:` and `tags:` fields make pages discoverable by alternate vocabulary: a query for "kv-cache" finds "Prompt Caching" because the tag is in the index line. Regenerated on every operation by `update_index.py`.
+  The `aka:` and `tags:` fields make pages discoverable by alternate vocabulary: a query for "DNA" finds "Deoxyribonucleic Acid" because the tag is in the index line. Regenerated on every operation by `update_index.py`.
 - **`log.md`** — append-only operation log, written by `append_log.py`:
 
   ```markdown
-  ## [2026-04-15 14:30] ingest | Karpathy LLM Wiki gist
-  - Created: pages/sources/2026-04-15-karpathy-llm-wiki.md
-  - Updated: pages/concepts/rag.md (added contradiction section)
+  ## [2026-04-15 14:30] ingest | On the Origin of Species summary
+  - Created: pages/sources/2026-04-15-origin-of-species-summary.md
+  - Updated: pages/concepts/natural-selection.md (added contradiction section)
   - Commit: a1b2c3d
   ```
 - **`overview.md`** — one page of prose on the wiki's current state: major themes, recent additions, unresolved questions, interesting connections. Refreshed every 10 ingests by `/wiki-overview --soft`; a full rewrite (`/wiki-overview --full`) is trigger-detected by `check_overview_triggers.py` or user-invoked, with a section-by-section approval gate. The `wiki-curator` agent owns the writes.

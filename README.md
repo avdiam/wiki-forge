@@ -86,6 +86,10 @@ python <plugin>/scripts/domain_config.py add  --wiki wiki credibility_tier_1 exa
 python <plugin>/scripts/domain_config.py show --wiki wiki    # effective lists
 ```
 
+The base also picks the schema templates `/wiki-init` installs: `generic` gets
+domain-neutral examples and an empty category list to fill, `ai-tech` gets AI
+examples and a ready AI taxonomy (`skills/wiki-init/templates/profiles/ai-tech/`).
+
 A wiki without the file uses `generic`. Staleness windows for lint are
 `stale_days` / `stale_source_days` in `wiki/.meta/lint-config.json` (defaults
 90 / 180).

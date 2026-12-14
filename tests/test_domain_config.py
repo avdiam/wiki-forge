@@ -252,5 +252,57 @@ class TestConsumers(unittest.TestCase):
         self.assertEqual(len(lint_wiki.check_stale(pages, 30)), 1)
 
 
+class TestTemplates(unittest.TestCase):
+    """`templates`: per-profile /wiki-init schema install (s158)."""
+
+    def _install(self, base):
+        tmp = tempfile.mkdtemp()
+        root = Path(tmp) / "wiki"
+        root.mkdir()
+        rc, out = _cli(["templates", "--wiki", str(root), "--base", base])
+        return root, rc, out
+
+    def test_generic_gets_neutral_shared_files(self):
+        root, rc, out = self._install("generic")
+        self.assertEqual(rc, 0)
+        self.assertEqual(set(out["installed"]), set(dc.SCHEMA_FILES))
+        self.assertTrue(all("/" not in v for v in out["installed"].values()))
+        for name in dc.SCHEMA_FILES:
+            text = (root / name).read_text(encoding="utf-8").lower()
+            for word in ("karpathy", "claude-code.md", "coding-agents", "kv-cache"):
+                self.assertNotIn(word, text, f"{word} in {name}")
+        self.assertEqual(lint_wiki.load_authoritative_categories(root), frozenset({"people", "general"}))
+
+    def test_schema_consistent_after_install(self):
+        for base in ("generic", "ai-tech"):
+            root, rc, _ = self._install(base)
+            self.assertEqual(rc, 0)
+            self.assertNotIn("<DATE>", (root / "SCHEMA_CHANGELOG.md").read_text(encoding="utf-8"))
+            self.assertEqual(lint_wiki.check_schema_doc_consistency(root), [], base)
+
+    def test_ai_tech_gets_its_overrides(self):
+        root, rc, out = self._install("ai-tech")
+        self.assertEqual(rc, 0)
+        self.assertEqual(out["installed"]["AGENTS.md"], "profiles/ai-tech/AGENTS.md")
+        self.assertEqual(out["installed"]["WORKFLOWS.md"], "WORKFLOWS.md")
+        self.assertIn("ai-practitioners", lint_wiki.load_authoritative_categories(root))
+
+    def test_shared_and_override_differ_only_in_examples(self):
+        shared = (dc.TEMPLATES_DIR / "AGENTS.md").read_text(encoding="utf-8").splitlines()
+        ai = (dc.TEMPLATES_DIR / "profiles" / "ai-tech" / "AGENTS.md").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(shared), len(ai))
+        self.assertLessEqual(sum(a != b for a, b in zip(shared, ai)), 12)
+
+    def test_refuses_overwrite_and_unknown_base(self):
+        root, rc, _ = self._install("generic")
+        rc, out = _cli(["templates", "--wiki", str(root), "--base", "generic"])
+        self.assertEqual(rc, 2)
+        self.assertIn("refusing to overwrite", out["error"])
+        fresh = Path(tempfile.mkdtemp())
+        rc, out = _cli(["templates", "--wiki", str(fresh), "--base", "nope"])
+        self.assertEqual(rc, 2)
+        self.assertFalse(any(fresh.iterdir()))
+
+
 if __name__ == "__main__":
     unittest.main()
