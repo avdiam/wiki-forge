@@ -48,5 +48,16 @@
     "tumblr.com",
     "zoominfo.com"
   ],
-  "_credibility_denylist_doc": "Default-skip — content farms, anonymous threads, marketing posts. linkedin.com/posts/ + linkedin.com/pulse/ path-prefixes are denylisted while linkedin.com/in/ stays in tier-2 (profile pages are bio-evidence; LinkedIn marketing posts aren't)."
+  "_credibility_denylist_doc": "Default-skip — content farms, anonymous threads, marketing posts. linkedin.com/posts/ + linkedin.com/pulse/ path-prefixes are denylisted while linkedin.com/in/ stays in tier-2 (profile pages are bio-evidence; LinkedIn marketing posts aren't).",
+  "promo_patterns": [
+    "(?:sign up|subscribe|join)\\s+(?:now|today|free)",
+    "limited.time.offer",
+    "discount.code",
+    "use.(?:code|coupon)",
+    "click.(?:here|below).to",
+    "(?:free trial|money.back.guarantee)",
+    "(?:affiliate|referral).link",
+    "(?:[$€£¥₹]\\s?\\d+(?:[.,]\\d+)?|\\b\\d+(?:[.,]\\d+)?\\s?(?:[$€£¥₹]|usd|eur|gbp|inr|jpy)\\b)\\s?(?:/\\s?(?:mo|month|yr|year)\\b|per (?:month|year)\\b)"
+  ],
+  "_promo_patterns_doc": "Regexes for promotional signals, matched against the lowercased source text by pre_screen.py (1-2 hits warn, 3+ auto-skip). The shipped list is English (CTAs, coupons, affiliate links) plus recurring prices in common currency symbols and codes. A wiki in another language adds its own phrases with `domain_config.py add --wiki wiki promo_patterns '<regex>'` and can drop English ones with `remove`."
 }

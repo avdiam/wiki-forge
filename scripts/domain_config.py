@@ -21,7 +21,8 @@ base lists; a wiki's own decisions live only in its domain-config.json, so they
 survive updates (before s152 /wiki-capture wrote them into the plugin folder).
 
 List keys: head_preserving, auth_required, credibility_tier_1..3,
-credibility_denylist. Entry shapes are documented in the profiles' `_doc`.
+credibility_denylist (host patterns), promo_patterns (regexes, read by
+pre_screen.py). Entry shapes are documented in the profiles' `_doc`.
 
 Wiki discovery when no root is passed: $WIKI_FORGE_WIKI, then ./wiki, then the
 current directory, each accepted only if it holds a CLAUDE.md (a wiki root).
@@ -67,6 +68,7 @@ LIST_KEYS = (
     "credibility_tier_2",
     "credibility_tier_3",
     "credibility_denylist",
+    "promo_patterns",
 )
 
 
@@ -185,6 +187,11 @@ def amend(wiki_root: Path, op: str, key: str, entry: str) -> bool:
     entry = entry.strip()
     if not entry:
         raise DomainConfigError("empty entry")
+    if key == "promo_patterns":
+        try:
+            re.compile(entry)
+        except re.error as e:
+            raise DomainConfigError(f"invalid regex {entry!r}: {e}") from None
     if not config_path(wiki_root).is_file():
         raise DomainConfigError(
             f"{config_path(wiki_root)} missing; run `domain_config.py init --wiki {wiki_root} --base <profile>` first")
@@ -299,6 +306,10 @@ def _wiki_arg(value: str | None) -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Profiles hold non-ASCII (currency symbols in promo_patterns); a cp1252
+    # Windows console would crash on them.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("show")

@@ -15,6 +15,7 @@ Run:  python run_tests.py   (from the tests dir; or run this file directly)
 """
 
 import hashlib
+import json
 import sys
 import tempfile
 import unittest
@@ -138,6 +139,37 @@ class TestPreScreenColdStart(unittest.TestCase):
         res = pre_screen(self.r.wiki, p, self.r.vault)
         self.assertEqual(res["domain_check"], "applied")
         self.assertEqual(res["verdict"], "auto-skip", res["reasons"])
+
+
+class TestPromoPatterns(unittest.TestCase):
+    """Promo patterns come from the domain profile (s158), not hard-coded English/USD."""
+
+    def setUp(self):
+        self.r = _Repo()
+
+    def tearDown(self):
+        self.r.tmp.cleanup()
+
+    def _cfg(self, cfg):
+        (self.r.wiki / ".meta").mkdir(exist_ok=True)
+        (self.r.wiki / ".meta" / "domain-config.json").write_text(json.dumps(cfg), encoding="utf-8")
+
+    def test_non_dollar_price_counts(self):
+        p = self.r.clip("2026-10-22-p.md", _clip("P", body=BODY + " Only €9,99 / month."))
+        self.assertEqual(pre_screen(self.r.wiki, p, self.r.vault)["promo_signals"], 1)
+
+    def test_wiki_added_pattern_counts_and_removed_one_does_not(self):
+        self._cfg({"base": "generic", "classifier": {
+            "add": {"promo_patterns": ["jetzt anmelden"]},
+            "remove": {"promo_patterns": ["use.(?:code|coupon)"]}}})
+        body = BODY + " Jetzt anmelden! Use code SAVE20."
+        p = self.r.clip("2026-10-22-de.md", _clip("DE", body=body))
+        self.assertEqual(pre_screen(self.r.wiki, p, self.r.vault)["promo_signals"], 1)
+
+    def test_bad_config_falls_back_to_generic(self):
+        self._cfg({"base": "no-such-profile"})
+        p = self.r.clip("2026-10-22-b.md", _clip("B", body=BODY + " Use code SAVE20."))
+        self.assertEqual(pre_screen(self.r.wiki, p, self.r.vault)["promo_signals"], 1)
 
 
 class TestTriageBacklogMatcher(unittest.TestCase):

@@ -34,6 +34,7 @@ from pathlib import Path
 # Allow importing frontmatter.py from the same directory
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from frontmatter import parse_frontmatter
+import domain_config  # noqa: E402
 
 
 # Cold-start guard: the domain floor compares a source against the wiki's own
@@ -187,20 +188,22 @@ def pre_screen(wiki_root: Path, source_path: Path, vault_root: Path | None = Non
     domain_score = len(domain_hits) / max(len(body_word_set), 1)
 
     # -- Check 4: promotional signals --
-    promo_signals = [
-        r"(?:sign up|subscribe|join)\s+(?:now|today|free)",
-        r"limited.time.offer",
-        r"discount.code",
-        r"use.(?:code|coupon)",
-        r"click.(?:here|below).to",
-        r"(?:free trial|money.back.guarantee)",
-        r"(?:affiliate|referral).link",
-        r"\$\d+(?:\.\d+)?(?:/mo|/month|/year|/yr)",
-    ]
-    promo_count = sum(
-        1 for pat in promo_signals
-        if re.search(pat, text.lower())
-    )
+    # Patterns come from the wiki's domain profile (`promo_patterns`), so a
+    # wiki in another language swaps in its own; a wiki without a profile
+    # resolves to the shipped `generic` list. A malformed profile or pattern
+    # is skipped rather than failing the screen.
+    try:
+        promo_signals = domain_config.resolve(wiki_root, discover=False)["promo_patterns"]
+    except domain_config.DomainConfigError:
+        promo_signals = domain_config.load_profile(domain_config.DEFAULT_BASE)["promo_patterns"]
+    lowered = text.lower()
+    promo_count = 0
+    for pat in promo_signals:
+        try:
+            if re.search(pat, lowered):
+                promo_count += 1
+        except re.error:
+            continue
 
     # -- Verdict logic --
     reasons = []

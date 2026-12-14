@@ -86,6 +86,11 @@ python <plugin>/scripts/domain_config.py add  --wiki wiki credibility_tier_1 exa
 python <plugin>/scripts/domain_config.py show --wiki wiki    # effective lists
 ```
 
+The profile also holds `promo_patterns`, the regexes the ingest pre-screen counts
+as promotional signals. The shipped list is English plus recurring prices in
+common currencies; a wiki in another language adds its own phrases with
+`domain_config.py add --wiki wiki promo_patterns '<regex>'`.
+
 The base also picks the schema templates `/wiki-init` installs: `generic` gets
 domain-neutral examples and an empty category list to fill, `ai-tech` gets AI
 examples and a ready AI taxonomy (`skills/wiki-init/templates/profiles/ai-tech/`).

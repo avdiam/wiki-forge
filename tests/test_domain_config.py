@@ -252,6 +252,17 @@ class TestConsumers(unittest.TestCase):
         self.assertEqual(len(lint_wiki.check_stale(pages, 30)), 1)
 
 
+class TestPromoPatternKey(unittest.TestCase):
+    def test_add_validates_regex(self):
+        with tempfile.TemporaryDirectory() as t:
+            w = _wiki(t, {"base": "generic"})
+            rc, out = _cli(["add", "--wiki", str(w), "promo_patterns", "jetzt (anmelden"])
+            self.assertEqual(rc, 2)
+            self.assertIn("invalid regex", out["error"])
+            rc, out = _cli(["add", "--wiki", str(w), "promo_patterns", "jetzt anmelden"])
+            self.assertEqual(rc, 0)
+            self.assertIn("jetzt anmelden", dc.resolve(w, discover=False)["promo_patterns"])
+
 class TestTemplates(unittest.TestCase):
     """`templates`: per-profile /wiki-init schema install (s158)."""
 
