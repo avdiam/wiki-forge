@@ -197,8 +197,9 @@ Each large page gets its frontmatter and H2 sections, with 1-based inclusive lin
 ranges and sizes (`offset` = start, `limit` = end − start + 1). For each hit,
 read **only** the frontmatter and the section relevant to the overlap. Do not
 read full pages; the goal is enough context to know what each page currently
-says about the relevant topic. **Keep the output:** step 12 passes the outlines
-of the large EDIT pages to the agent.
+says about the relevant topic. These outlines are for your own reads only;
+the agent re-runs `page_outline.py` on its EDIT pages at write time, so step 12
+does not pass them.
 
 > **FORBIDDEN by default:** Read() of `wiki/pages/indexes/index-concepts.md` or
 > `wiki/pages/indexes/index-entities.md`. At current scale these are
@@ -404,12 +405,6 @@ Or "none" if the takeaway didn't surface any contradiction-resolution blocks.>
 
 Source brief: <brief_path from step 3>
 
-Page outlines:
-<the step-7c page_outline.py output, cut to the EDIT pages: the header line
-(trimmed to name only EDIT pages) plus the block of each large EDIT page.
-If an EDIT page wasn't among the step-7c hits, rerun page_outline.py on the
-EDIT slugs instead. "none" if every EDIT page is under the size gate.>
-
 Honor the approved plan. The plan's Contradictions list tells you which
 pages need > [!WARNING] Contradiction Detected: callouts and what to put
 in them. New categories were already approved by the user — apply them as
@@ -429,7 +424,7 @@ Notes on the prompt shape:
 - **Pass the brief by path.** The agent reads the JSON file itself; pasting it costs output tokens and invites transcription errors.
 - **Do not paste the full source content.** The agent reads the raw file directly via the `Source:` path. Pasting it doubles token cost in the fork.
 - **Do not paste page-discovery results.** The plan's CREATE/EDIT lines name the exact pages to touch — that's the only discovery output the agent needs. The agent does NOT re-discover.
-- **Paste the outlines (large EDIT pages only).** The exception to the rule above. Hub pages run 20–125K chars, and with an outline the agent reads only the frontmatter and the sections it edits, with no extra call. Nothing writes to the wiki between step 7c and dispatch, so the line numbers still hold.
+- **Do not paste outlines either.** The agent runs `page_outline.py` on its EDIT pages itself (one call). In a batch, earlier ingests grow pages after this session's step 7c, so a pasted or hand-summarized size verdict goes stale: s159 found five full reads of pages that had crossed the 20K gate mid-batch.
 
 ### 13. Close the operation (telemetry + triage tick)
 
