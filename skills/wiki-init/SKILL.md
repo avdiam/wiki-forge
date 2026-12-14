@@ -156,8 +156,10 @@ copy pages, logs or `.meta/*.jsonl` rows from another wiki.
 
 The schema is six files: `CLAUDE.md` (one-line `@AGENTS.md` pointer, Claude Code's auto-load anchor), `AGENTS.md` (operational rules, frontmatter schema, page templates), `README.md` (human orientation), `WORKFLOWS.md` (manual-execution playbook for non-Claude-Code AI platforms), `CATEGORIES.md` (the category taxonomy) and `SCHEMA_CHANGELOG.md` (schema-version history; lint checks it against the `AGENTS.md` banner). The templates are per profile: `templates/` holds domain-neutral files, and `templates/profiles/<profile>/` holds a profile's own versions where it has them (`ai-tech` ships its AI examples and AI taxonomy).
 
-1. **Ask the domain** unless the user already said it: *"What kind of knowledge base are you building? (e.g., AI Research, Cooking, Law, RPG Campaign)"* **Wait for the answer.**
-2. **Pick the base profile:** `generic` (domain-neutral: standards bodies, major news, low-signal hosts) or `ai-tech` (AI, LLMs, agents, developer tooling). Recommend one from the domain and confirm it; skip the question when `--domain` was given. The same choice is the domain profile's base in step 3b.
+1. **Ask the topic and the base profile in one message, topic first.** Skip what the user already gave (a stated topic; `--domain` fixes the base). **Wait for the answer** before installing anything: the base decides which templates go in.
+   - *Topic:* "What kind of knowledge base are you building? (e.g., AI Research, Cooking, Law, RPG Campaign)"
+   - *Base profile:* `generic` (domain-neutral: standards bodies, major news, low-signal hosts) or `ai-tech` (AI, LLMs, agents, developer tooling; installs an AI taxonomy). Default rule to state in the question: `ai-tech` if the topic is AI, machine learning or developer tooling, else `generic`. If the topic is already known, recommend one by that rule.
+2. The base is also the domain profile's base in step 3b; step 3b reuses the topic for the domain slug and description and asks neither again.
 3. **Install** the six files in one call (it picks each file's profile version, fills the changelog date, and refuses to overwrite):
 
    ```bash
