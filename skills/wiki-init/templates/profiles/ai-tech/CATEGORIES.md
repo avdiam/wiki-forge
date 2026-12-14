@@ -1,6 +1,6 @@
 ---
 not_a_source: true
-last_updated: 2026-05-24
+last_updated: 2026-12-14
 ---
 
 # Wiki — Categories (authoritative taxonomy)
@@ -18,7 +18,7 @@ Categories are an **enumerated, lint-enforced taxonomy**. Every page's `category
 - `tool-use-and-skills` — Function calling, MCP, skill systems, tool integration
 - `ai-practitioners` — People (researchers, developers, writers, founders) whose work is cited or discussed. One page per person regardless of topical focus; slug uses `first-last` full name without honorifics or credentials. Type-axis category — co-locating all people avoids brittle re-shuffling as their coverage broadens.
 - `llm-architectures` — Model design, scaling laws, attention mechanisms, transformer variants
-- `personal-knowledge-management` — LLM Wiki pattern, second brains, note-taking systems for AI-augmented knowledge work, the wiki's own founding cluster (Karpathy gist + descendants).
+- `personal-knowledge-management` — LLM Wiki pattern, second brains, note-taking systems for AI-augmented knowledge work, and the tools that compile sources into linked notes.
 - `ai-product-strategy` — Product positioning, market dynamics, demo-vs-real-product tensions, go-to-market patterns specific to AI-first products. Distinct from `coding-agents` (the tools themselves) — this category is about how those tools land commercially.
 - `ai-infrastructure` — Platforms, hubs, registries, and distribution infrastructure that other AI work runs on (model/dataset hubs like Hugging Face; hosted inference like Modal, Replicate, Together AI, Anyscale; runtime stacks like vLLM-as-service). Distinct from `ai-labs` (model-builders that produce the artifacts these platforms host) and from `coding-agents` / `agentic-sdks` (consumer-side tools that *use* these platforms). When a page sits at the boundary, prefer the layer the source page actually discusses.
 - `ai-research-frontiers` — Active research directions and theoretical advances (JEPA, world models, geospatial embeddings, novel architectures pre-productization). Distinct from `llm-architectures` which is settled-and-shipped transformer-family work; this category is for material that's still in the lab or recently emerged from it.

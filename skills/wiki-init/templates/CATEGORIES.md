@@ -1,6 +1,6 @@
 ---
 not_a_source: true
-last_updated: 2026-05-24
+last_updated: 2026-12-14
 ---
 
 # Wiki — Categories (authoritative taxonomy)
