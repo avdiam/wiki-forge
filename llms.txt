@@ -1,27 +1,33 @@
 # Wiki Forge
 
-> Turn your AI agent into a knowledge compiler. Feed sources once and let the LLM build a persistent, cross-referenced wiki that compounds over time. Install as a Claude Code plugin or use standalone.
+> Turn your AI agent into a knowledge compiler. Feed sources once and let the LLM build a persistent, cross-referenced wiki that compounds over time. A Claude Code plugin: `claude plugin marketplace add avdiam/wiki-forge`, then `claude plugin install wiki-forge@wiki-forge`.
 
-Wiki Forge solves the problem of LLMs forgetting between sessions. Instead of re-reading raw documents every time (like RAG), sources are compiled once into structured wiki pages with cross-references, confidence levels, and contradiction tracking. Queries read pre-compiled knowledge, not raw documents.
+Wiki Forge solves the problem of LLMs forgetting between sessions. Instead of re-reading raw documents every time (like RAG), sources are compiled once into structured wiki pages with cross-references, confidence levels and contradiction tracking. Queries read pre-compiled knowledge, not raw documents. Every write waits for the user's approval. Works for any domain: a per-wiki profile sets the category taxonomy, trusted sources and writing style.
 
 ## Core commands
 
-- [/wiki-init](skills/wiki-init/): Bootstrap wiki + vault in any project. Creates directory structure, schema, and helper scripts.
-- [/wiki-capture](skills/wiki-capture/): Fetch URL, normalize to markdown, and ingest into the wiki.
-- [/wiki-ingest](skills/wiki-ingest/): Compile a vault source into wiki pages. Extracts concepts, entities, claims. Cross-references with existing pages. Flags contradictions.
-- [/wiki-query](skills/wiki-query/): Answer questions from compiled wiki knowledge. Every claim cites a wiki page. Surfaces contradictions between sources.
-- [/wiki-lint](skills/wiki-lint/): Three-pass health check — mechanical, semantic, and prioritized report.
+- [/wiki-init](skills/wiki-init/): Bootstrap a wiki + vault: topic, base profile (generic or ai-tech), schema files, seed categories, domain profile, writing preferences.
+- [/wiki-capture](skills/wiki-capture/): Save a URL, file or paste to vault/ as clean markdown, then hand off to ingest.
+- [/wiki-ingest](skills/wiki-ingest/): Compile a vault source into wiki pages after an approval gate. Flags contradictions.
+- [/wiki-query](skills/wiki-query/): Answer questions from compiled knowledge; every claim cites a wiki page.
+- [/wiki-ask](skills/wiki-ask/): Route a plain-English question to query, graph, summarize or trace.
+- [/wiki-lint](skills/wiki-lint/): Three-pass health check: mechanical, semantic, prioritized report.
+
+All eighteen skills are listed in the README's Architecture table.
 
 ## Agents
 
-- [wiki-librarian](agents/wiki-librarian.md): Subagent that searches and retrieves wiki pages for query answering.
-- [wiki-ingestor](agents/wiki-ingestor.md): Subagent that processes a single source into wiki pages.
+- [wiki-ingestor](agents/wiki-ingestor.md): Writes the approved ingest plan into wiki pages.
+- [wiki-librarian](agents/wiki-librarian.md): Reads a pre-filtered page list and synthesizes a cited answer or coverage report.
+- [wiki-linter](agents/wiki-linter.md): Runs the three-pass health check.
+- [wiki-curator](agents/wiki-curator.md): Refreshes or rewrites overview.md.
 
 ## Wiki structure
 
-After initialization, the wiki has these directories: sources/ (one summary per vault file), concepts/ (ideas from multiple sources), entities/ (people, tools, orgs), comparisons/ (X vs Y), syntheses/ (saved query answers). All pages use YAML frontmatter with type, confidence, sources, tags, aliases, and wikilinks.
+After initialization the wiki holds the schema files (AGENTS.md, CLAUDE.md pointer, CATEGORIES.md, SCHEMA_CHANGELOG.md, README.md, WORKFLOWS.md), log.md, overview.md, and pages/ with sources/, concepts/, entities/, comparisons/, syntheses/ and indexes/. Pages use YAML frontmatter with type, category, confidence, sources, tags, aliases and wikilinks.
 
 ## Optional
 
-- [README](README.md): Full documentation with architecture, search details, best practices, and installation instructions.
-- [Helper scripts](wiki/.scripts/): Pure stdlib Python utilities for indexing, search, linting, and graph analysis.
+- [README](README.md): Installation, customization, architecture, search and best practices.
+- [Helper scripts](scripts/): Python utilities (stdlib except optional search deps) for indexing, search, linting, graph queries and telemetry. They run from the plugin, not the project.
+- [Domain profiles](profiles/): Shipped base profiles (generic, ai-tech).

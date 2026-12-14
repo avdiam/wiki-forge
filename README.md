@@ -5,7 +5,8 @@ questions and re-reading the same documents every session, feed sources once
 and let the LLM build a persistent, cross-referenced wiki that compounds
 over time.
 
-> **Plugin name:** `wiki-forge` — install as a Claude Code plugin or use standalone.
+> A Claude Code plugin (`wiki-forge`). The helper scripts also run standalone
+> from the command line.
 
 ## The problem this solves
 
@@ -66,69 +67,45 @@ Knowledge compounds. Every new source makes every future query better.
   sources arrive.
 - **Book companion** — Track characters, themes, plot threads across chapters.
 
-Works for any domain — AI research, cooking, law, RPG campaigns. The
-`/wiki-init` command asks your domain, generates matching categories, and sets
-up the domain profile below: a starting profile, the sources you trust, the
-category for people pages, and your writing preferences (spelling, tone, date
-format). Run `/wiki-init --reconfigure` later to change the profile or the
-writing preferences; `/wiki-init` never writes over an existing wiki.
-
-**Domain profile.** Source-credibility tiers, paywalled hosts and the people
-category come from a per-wiki profile, `wiki/.meta/domain-config.json`. It names
-a shipped base (`profiles/generic.json` or `profiles/ai-tech.json`) and records
-only your additions and removals, so plugin updates never overwrite your
-decisions:
-
-```bash
-python <plugin>/scripts/domain_config.py init --wiki wiki --base generic \
-  --person-category people --trust example-journal.org      # what /wiki-init runs
-python <plugin>/scripts/domain_config.py add  --wiki wiki credibility_tier_1 example-journal.org
-python <plugin>/scripts/domain_config.py show --wiki wiki    # effective lists
-```
-
-The profile also holds `promo_patterns`, the regexes the ingest pre-screen counts
-as promotional signals. The shipped list is English plus recurring prices in
-common currencies; a wiki in another language adds its own phrases with
-`domain_config.py add --wiki wiki promo_patterns '<regex>'`.
-
-The base also picks the schema templates `/wiki-init` installs: `generic` gets
-domain-neutral examples and an empty category list to fill, `ai-tech` gets AI
-examples and a ready AI taxonomy (`skills/wiki-init/templates/profiles/ai-tech/`).
-
-A wiki without the file uses `generic`. Staleness windows for lint are
-`stale_days` / `stale_source_days` in `wiki/.meta/lint-config.json` (defaults
-90 / 180).
+Works for any domain — AI research, cooking, law, RPG campaigns. See
+[Customize your wiki](#customize-your-wiki).
 
 ## Quick start
 
 ### 1. Install (one-time)
 
-**As a plugin:**
-
 ```bash
-# Clone the repo
-git clone https://github.com/avdiam/wiki-forge.git
-
-# Load as a local plugin (for development/testing)
-claude --plugin-dir ./wiki-forge
+claude plugin marketplace add avdiam/wiki-forge
+claude plugin install wiki-forge@wiki-forge
 ```
 
-Once loaded, commands are namespaced: `/wiki-forge:init`, `/wiki-forge:ingest`, etc.
+Restart Claude Code. On the first session start the plugin installs its
+optional semantic-search packages (numpy, onnxruntime, tokenizers, ~100MB) into
+its own data folder, not your Python environment. Without them search falls
+back to keyword (BM25) mode.
+
+Commands are the skill names: `/wiki-init`, `/wiki-ingest`, `/wiki-query`, …
+If another plugin uses the same name, call the namespaced form
+(`/wiki-forge:wiki-init`).
 
 > **Plugin install only.** Skills dispatch their subagents as `wiki-forge:<agent>`
 > and call helper scripts via `${CLAUDE_PLUGIN_ROOT}`. Both resolve only when
 > wiki-forge is loaded as a plugin, so a manual copy into `~/.claude/skills/` +
-> `~/.claude/agents/` is not supported.
+> `~/.claude/agents/` is not supported. To work on the plugin itself, clone the
+> repo and run `claude --plugin-dir ./wiki-forge`.
 
 ### 2. Bootstrap a wiki in any project
 
 ```bash
-/wiki-forge:init    # plugin
-/wiki-init          # standalone
+/wiki-init                    # asks topic + base profile
+/wiki-init --domain ai-tech   # preselect the base profile
 ```
 
-This creates `wiki/` and `vault/`, asks your domain, installs the schema
-and helper scripts. Optionally sets up semantic search and git tracking.
+This creates `wiki/` and `vault/`, asks what the wiki is about and which base
+profile fits (`generic` or `ai-tech`), installs the schema files for that
+profile, drafts seed categories, records your trusted sources and writing
+preferences, and optionally downloads the semantic-search model and sets up git.
+It never writes over an existing wiki.
 
 ### 3. Feed it sources
 
@@ -166,6 +143,47 @@ Three-pass health check: mechanical (orphans, broken links, stale pages,
 graph topology) + semantic (unacknowledged contradictions, category drift)
 + a prioritized report with fix offers.
 
+## Customize your wiki
+
+Everything below is per wiki and survives plugin updates.
+
+**Base profile and templates.** `/wiki-init` asks for a base profile. `generic`
+installs domain-neutral schema files and an empty category list for you to fill;
+`ai-tech` installs AI examples and a ready AI taxonomy
+(`skills/wiki-init/templates/profiles/ai-tech/`).
+
+**Categories.** `wiki/CATEGORIES.md` is the enumerated, lint-enforced taxonomy.
+`/wiki-init` drafts the seed list; afterwards new categories are proposed at
+the ingest approval gate and added only with your approval (see the file's
+"Adding a new category" section).
+
+**Writing preferences.** House style (spelling, tone, person, date and number
+format) lives in `wiki/AGENTS.md` § Writing preferences. Every page-writing
+agent reads it.
+
+**Domain profile.** Source-credibility tiers, paywalled hosts, the people
+category and the promotional-signal patterns come from
+`wiki/.meta/domain-config.json`. It names a shipped base (`profiles/generic.json`
+or `profiles/ai-tech.json`) and records only your additions and removals, so
+plugin updates never overwrite your decisions:
+
+```bash
+python <plugin>/scripts/domain_config.py show --wiki wiki    # effective lists
+python <plugin>/scripts/domain_config.py add  --wiki wiki credibility_tier_1 example-journal.org
+python <plugin>/scripts/domain_config.py add  --wiki wiki promo_patterns 'jetzt anmelden'
+```
+
+`promo_patterns` are the regexes the ingest pre-screen counts as promotional
+signals. The shipped list is English plus recurring prices in common
+currencies; a wiki in another language adds its own phrases. A wiki without
+the file uses `generic`.
+
+**Lint thresholds.** Staleness windows are `stale_days` / `stale_source_days`
+in `wiki/.meta/lint-config.json` (defaults 90 / 180).
+
+**Change it later.** `/wiki-init --reconfigure` redoes the domain profile and
+the writing preferences of an existing wiki, and touches nothing else.
+
 ## Directory structure
 
 After `/wiki-init`, your project looks like this:
@@ -173,45 +191,60 @@ After `/wiki-init`, your project looks like this:
 ```
 project/
 ├── vault/                      ← YOU own this. Drop sources here.
-│   ├── 2026-04-15-article.md      Immutable. The LLM never writes here.
-│   └── 2026-04-16-paper.pdf
+│   └── 2026-04-15-article.md      Immutable. The LLM never writes here.
 │
 └── wiki/                       ← THE LLM owns this. Read freely, edit carefully.
-    ├── CLAUDE.md                  Schema (auto-loaded by Claude Code)
-    ├── AGENTS.md                  Same schema (for Cursor, Codex CLI, etc.)
+    ├── AGENTS.md                  Schema: rules, frontmatter, page templates, writing preferences
+    ├── CLAUDE.md                  One-line @AGENTS.md pointer (Claude Code auto-load)
+    ├── CATEGORIES.md              The category taxonomy (lint-enforced)
+    ├── SCHEMA_CHANGELOG.md        Schema-version history
+    ├── README.md                  Human orientation
+    ├── WORKFLOWS.md               Manual playbook for tools without skills
     ├── log.md                     Append-only operation log
-    ├── overview.md                Big-picture synthesis (rewritten every 5 ingests)
-    ├── indexes/                   Split index files (auto-generated)
-    │   ├── index.md                 Master table of contents
-    │   ├── index-concepts.md        Per-type sub-indices
-    │   └── ...
-    ├── sources/                   One summary per vault file
-    ├── concepts/                  Ideas compiled from multiple sources
-    ├── entities/                  People, tools, orgs, models
-    ├── comparisons/               X vs Y side-by-side
-    ├── syntheses/                 Saved query answers
-    ├── .scripts/                  Helper scripts (Python, stdlib only)
-    └── .meta/                     Index stats, embedding cache
+    ├── overview.md                Big-picture synthesis (refreshed every 10 ingests)
+    ├── pages/
+    │   ├── sources/                 One summary per vault file
+    │   ├── concepts/                Ideas compiled from multiple sources
+    │   ├── entities/                People, tools, orgs, products
+    │   ├── comparisons/             X vs Y side-by-side
+    │   ├── syntheses/               Saved query answers
+    │   └── indexes/                 Split index files (auto-generated)
+    └── .meta/                     Domain profile, telemetry, search cache
 ```
+
+Helper scripts are not copied into the project; they run from the plugin.
 
 ## Architecture
 
-Two-layer invocation with smart dispatch:
+Skills run in the main session; heavy work goes to four subagents. Every write
+waits for your approval first.
 
-| Command | What it does | Model | Cost optimization |
-| --- | --- | --- | --- |
-| `/wiki-init` | Bootstrap wiki + vault | — | Runs inline |
-| `/wiki-capture` | Fetch URL → vault → ingest | Opus | One agent per source |
-| `/wiki-ingest` | Compile vault source → wiki pages | Opus | One agent per file, sequential |
-| `/wiki-query` | Answer from compiled knowledge | Sonnet | Inline for small wikis, subagent for large |
-| `/wiki-lint` | Health check + graph analysis | Opus | Three-pass: mechanical → semantic → report |
-| `/wiki-log` | View operation history | — | Script only, no LLM |
+| Command | What it does | Subagent |
+| --- | --- | --- |
+| `/wiki-init` | Bootstrap wiki + vault, domain profile, writing preferences | — |
+| `/wiki-capture` | Save a URL, file or paste to `vault/` as markdown | — |
+| `/wiki-triage` | Pre-screen the vault backlog, propose ingest batches | — |
+| `/wiki-ingest` | Compile a vault source into wiki pages | `wiki-ingestor` (Opus) |
+| `/wiki-query` | Answer from compiled knowledge, with citations | `wiki-librarian` (Sonnet) on large wikis |
+| `/wiki-ask` | Route a plain-English question to the right read skill | — |
+| `/wiki-summarize` | Five-section topic-coverage report | `wiki-librarian` |
+| `/wiki-graph` | Path / neighbor / subgraph queries over wikilinks | — (script) |
+| `/wiki-trace` | Trace a claim to the exact source passage | — (script) |
+| `/wiki-crystallize` | Merge a saved answer's facts back into concept pages | — |
+| `/wiki-corroborate` | Find primary sources for pages flagged `verify` | — |
+| `/wiki-resolve-contradictions` | Find adjudicating sources for contradicting pages | — |
+| `/wiki-lint` | Three-pass health check | `wiki-linter` (Opus) |
+| `/wiki-overview` | Refresh `overview.md` | `wiki-curator` (Opus) |
+| `/wiki-stub` | Create a placeholder page for a slug | — |
+| `/wiki-retract` | Retract a discredited source and cascade the change | — |
+| `/wiki-scale-audit` | Periodic check for authoring-side scaling problems | — |
+| `/wiki-log` | View operation history | — (script) |
 
 **Key cost optimizations:**
-- Small wikis (<200 pages) handle queries inline — no subagent dispatch
-- The query skill runs search in the main session (cheap bash call), then
-  passes pre-filtered results to the librarian — it never reads the full index
-- The ingestor uses `grep -ril` for page discovery, not index reading
+- Small wikis (index under ~6,000 tokens) answer queries inline, with no subagent
+- The query skill runs search in the main session, then passes pre-filtered
+  results to the librarian; it never reads the full index
+- Large pages are read by section from an outline, not in full
 - Split indices mean agents only read the sub-index they need
 
 ## Search
@@ -220,8 +253,8 @@ The wiki scales from 5 pages to 5000+ through conditional search:
 
 | Wiki size | What happens on `/wiki-query` |
 | --- | --- |
-| **<200 pages** | LLM reads the sub-indices directly. No search overhead. |
-| **200-2000 pages** | BM25 keyword search + ONNX semantic embeddings + RRF fusion. ~100ms. |
+| **Small** (index < ~6,000 tokens) | LLM reads the sub-indices directly. No search overhead. |
+| **Up to ~2000 pages** | BM25 keyword search + ONNX semantic embeddings + RRF fusion. ~100ms. |
 | **2000+ pages** | Same + optional zvec ANN index for sub-millisecond lookup. |
 
 Search features:
@@ -259,7 +292,7 @@ All scripts work standalone from the command line — no AI tool required.
 
 ## Multi-tool compatibility
 
-The wiki schema is installed as both `CLAUDE.md` and `AGENTS.md`:
+The schema lives in `AGENTS.md`, with `CLAUDE.md` as a one-line pointer to it:
 - **Claude Code** — full support. Reads `CLAUDE.md`, runs skills, dispatches subagents.
 - **Codex CLI, Cursor, Gemini CLI, OpenCode** — schema-aware. These tools
   auto-load `AGENTS.md` and can read/understand the wiki structure, but
@@ -272,10 +305,12 @@ The wiki schema is installed as both `CLAUDE.md` and `AGENTS.md`:
 - Python 3.9+
 - Git (recommended — agents commit after every operation)
 
-**Semantic search (optional, ~100MB):**
+**Semantic search (optional):** the packages (numpy, onnxruntime, tokenizers,
+~100MB) install automatically on the first session start, into the plugin's
+data folder. The per-wiki model (~30MB) downloads during `/wiki-init`, or later:
+
 ```bash
-pip install onnxruntime tokenizers numpy
-python ${CLAUDE_PLUGIN_ROOT}/scripts/setup_search.py   # downloads 30MB ONNX model
+python ${CLAUDE_PLUGIN_ROOT}/scripts/setup_search.py --wiki wiki
 ```
 
 **Fast ANN search (optional, +45MB — for large wikis):**
