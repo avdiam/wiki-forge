@@ -1,9 +1,9 @@
 {
-  "name": "wiki-forge-local",
+  "name": "wiki-forge",
   "owner": {
     "name": "wiki-forge Contributors"
   },
-  "description": "Single-plugin marketplace for wiki-forge, served directly from this repo. Lets a project consume the plugin in place (directory source) for dogfooding and reproducible, checked-in installs.",
+  "description": "The wiki-forge plugin, served from its own repo: add it with `claude plugin marketplace add avdiam/wiki-forge`, then `claude plugin install wiki-forge@wiki-forge`.",
   "plugins": [
     {
       "name": "wiki-forge",
