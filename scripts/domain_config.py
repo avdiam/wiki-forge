@@ -30,7 +30,9 @@ CLI (stdlib only; one JSON object on stdout):
     python domain_config.py show   [--wiki wiki]           # effective profile
     python domain_config.py add    --wiki wiki KEY ENTRY   # record a confirmed addition
     python domain_config.py remove --wiki wiki KEY ENTRY   # drop an entry (base or added)
-    python domain_config.py init   --wiki wiki --base ai-tech [--slug S --description D] [--force]
+    python domain_config.py init   --wiki wiki --base ai-tech [--slug S --description D]
+                                   [--person-category C] [--trust HOST ...]
+                                   [--force [--keep-classifier]]
     python domain_config.py profiles                        # list shipped profiles
 
 Exit codes: 0 ok, 1 no-op (entry already present/absent), 2 usage/config error.
@@ -41,6 +43,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -198,17 +201,56 @@ def amend(wiki_root: Path, op: str, key: str, entry: str) -> bool:
     return True
 
 
-def init(wiki_root: Path, base: str, slug: str | None, description: str | None, force: bool) -> dict:
+_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+
+def normalize_host(entry: str) -> str:
+    """`https://www.Journal.org/path/` -> `journal.org/path`; keeps `*.tld` and path prefixes."""
+    e = entry.strip().lower()
+    e = re.sub(r"^[a-z][a-z0-9+.-]*://", "", e)
+    if e.startswith("www."):
+        e = e[4:]
+    return e.rstrip("/")
+
+
+def init(wiki_root: Path, base: str, slug: str | None, description: str | None, force: bool,
+         person_category: str | None = None, trust: list[str] | None = None,
+         keep_classifier: bool = False) -> dict:
+    """Write a fresh domain-config.json. `trust` hosts seed the credibility_tier_1
+    add layer (entries already in the base are skipped); `person_category` is
+    recorded when given (it must be a kebab-case slug). With `force` +
+    `keep_classifier` (/wiki-init --reconfigure), the existing add/remove layers
+    are carried over, so a wiki's confirmed decisions survive a base change."""
     prof = load_profile(base)
     p = config_path(wiki_root)
     if p.is_file() and not force:
         raise DomainConfigError(f"{p} exists; pass --force to overwrite")
+    if keep_classifier and not force:
+        raise DomainConfigError("--keep-classifier only applies with --force")
+    old_cls = (read_wiki_config(wiki_root).get("classifier") or {}) if keep_classifier else {}
+    if slug is not None and not _SLUG_RE.match(slug):
+        raise DomainConfigError(f"domain slug must be kebab-case: {slug!r}")
     cfg = {
         "domain": {"slug": slug or prof.get("profile", base),
                    "description": description or prof.get("description", "")},
         "base": base,
-        "classifier": {"add": {}, "remove": {}},
     }
+    if person_category is not None:
+        pc = person_category.strip()
+        if not _SLUG_RE.match(pc):
+            raise DomainConfigError(f"person category must be a kebab-case slug: {person_category!r}")
+        cfg["person_category"] = pc
+    layers = {w: {k: list(v) for k, v in (old_cls.get(w) or {}).items()} for w in ("add", "remove")}
+    add = layers["add"].setdefault("credibility_tier_1", [])
+    in_base = set(prof.get("credibility_tier_1", []))
+    for raw in trust or []:
+        host = normalize_host(raw)
+        if not host or " " in host:
+            raise DomainConfigError(f"not a host or host/path: {raw!r}")
+        if host not in in_base and host not in add:
+            add.append(host)
+    cfg["classifier"] = layers
+    _prune(cfg)
     _write(wiki_root, cfg)
     return cfg
 
@@ -235,7 +277,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--base", required=True)
     s.add_argument("--slug")
     s.add_argument("--description")
+    s.add_argument("--person-category")
+    s.add_argument("--trust", action="append", default=[], metavar="HOST",
+                   help="seed a trusted host into credibility_tier_1 (repeatable)")
     s.add_argument("--force", action="store_true")
+    s.add_argument("--keep-classifier", action="store_true",
+                   help="with --force: carry over the existing add/remove layers")
     sub.add_parser("profiles")
     a = ap.parse_args(argv)
     try:
@@ -248,7 +295,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if a.cmd == "init":
             print(json.dumps({"written": str(config_path(root)),
-                              "config": init(root, a.base, a.slug, a.description, a.force)}))
+                              "config": init(root, a.base, a.slug, a.description, a.force,
+                                             person_category=a.person_category,
+                                             trust=a.trust,
+                                             keep_classifier=a.keep_classifier)}))
             return 0
         changed = amend(root, a.cmd, a.key, a.entry)
         print(json.dumps({"changed": changed, "op": a.cmd, "key": a.key, "entry": a.entry,

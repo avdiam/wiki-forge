@@ -67,7 +67,11 @@ Knowledge compounds. Every new source makes every future query better.
 - **Book companion** — Track characters, themes, plot threads across chapters.
 
 Works for any domain — AI research, cooking, law, RPG campaigns. The
-`/wiki-init` command asks your domain and generates matching categories.
+`/wiki-init` command asks your domain, generates matching categories, and sets
+up the domain profile below: a starting profile, the sources you trust, the
+category for people pages, and your writing preferences (spelling, tone, date
+format). Run `/wiki-init --reconfigure` later to change the profile or the
+writing preferences; `/wiki-init` never writes over an existing wiki.
 
 **Domain profile.** Source-credibility tiers, paywalled hosts and the people
 category come from a per-wiki profile, `wiki/.meta/domain-config.json`. It names
@@ -76,7 +80,8 @@ only your additions and removals, so plugin updates never overwrite your
 decisions:
 
 ```bash
-python <plugin>/scripts/domain_config.py init --wiki wiki --base generic
+python <plugin>/scripts/domain_config.py init --wiki wiki --base generic \
+  --person-category people --trust example-journal.org      # what /wiki-init runs
 python <plugin>/scripts/domain_config.py add  --wiki wiki credibility_tier_1 example-journal.org
 python <plugin>/scripts/domain_config.py show --wiki wiki    # effective lists
 ```

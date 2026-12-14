@@ -127,6 +127,70 @@ class TestCli(unittest.TestCase):
             rc, _ = _cli(["init", "--wiki", str(w), "--base", "generic", "--force"])
             self.assertEqual(rc, 0)
 
+    def test_init_seeds_trust_and_person_category(self):
+        with tempfile.TemporaryDirectory() as t:
+            w = _wiki(t)
+            base_t1 = dc.load_profile("generic")["credibility_tier_1"][0]
+            rc, out = _cli(["init", "--wiki", str(w), "--base", "generic",
+                            "--slug", "cooking", "--description", "Home cooking",
+                            "--person-category", "chefs",
+                            "--trust", "https://www.SeriousEats.com/",
+                            "--trust", "seriouseats.com",        # duplicate after normalizing
+                            "--trust", base_t1])                 # already in base: skipped
+            self.assertEqual(rc, 0)
+            cfg = out["config"]
+            self.assertEqual(cfg["domain"], {"slug": "cooking", "description": "Home cooking"})
+            self.assertEqual(cfg["person_category"], "chefs")
+            self.assertEqual(cfg["classifier"]["add"], {"credibility_tier_1": ["seriouseats.com"]})
+            eff = dc.resolve(w, discover=False)
+            self.assertEqual(eff["person_category"], "chefs")
+            self.assertIn("seriouseats.com", eff["credibility_tier_1"])
+            self.assertEqual(eff["credibility_tier_1"].count(base_t1), 1)
+
+    def test_init_without_new_flags_keeps_old_shape(self):
+        with tempfile.TemporaryDirectory() as t:
+            w = _wiki(t)
+            _, out = _cli(["init", "--wiki", str(w), "--base", "generic"])
+            self.assertNotIn("person_category", out["config"])
+            self.assertEqual(out["config"]["classifier"], {"add": {}, "remove": {}})
+            self.assertEqual(dc.resolve(w, discover=False)["person_category"], "people")
+
+    def test_init_rejects_bad_slugs(self):
+        with tempfile.TemporaryDirectory() as t:
+            w = _wiki(t)
+            rc, out = _cli(["init", "--wiki", str(w), "--base", "generic", "--person-category", "Chefs & Cooks"])
+            self.assertEqual(rc, 2)
+            self.assertIn("kebab-case", out["error"])
+            rc, _ = _cli(["init", "--wiki", str(w), "--base", "generic", "--slug", "My Domain"])
+            self.assertEqual(rc, 2)
+            self.assertFalse((w / ".meta" / "domain-config.json").exists())
+
+    def test_reinit_keep_classifier_carries_layers(self):
+        with tempfile.TemporaryDirectory() as t:
+            w = _wiki(t)
+            _cli(["init", "--wiki", str(w), "--base", "generic", "--trust", "a.example"])
+            _cli(["add", "--wiki", str(w), "auth_required", "paywall.example"])
+            _cli(["remove", "--wiki", str(w), "auth_required", "medium.com"])
+            rc, _ = _cli(["init", "--wiki", str(w), "--base", "generic", "--keep-classifier"])
+            self.assertEqual(rc, 2)  # needs --force
+            rc, out = _cli(["init", "--wiki", str(w), "--base", "ai-tech", "--force",
+                            "--keep-classifier", "--trust", "b.example", "--person-category", "people"])
+            self.assertEqual(rc, 0)
+            cls = out["config"]["classifier"]
+            self.assertEqual(cls["add"]["credibility_tier_1"], ["a.example", "b.example"])
+            self.assertEqual(cls["add"]["auth_required"], ["paywall.example"])
+            self.assertEqual(cls["remove"]["auth_required"], ["medium.com"])
+            eff = dc.resolve(w, discover=False)
+            self.assertEqual(eff["base"], "ai-tech")
+            self.assertNotIn("medium.com", eff["auth_required"])
+            # plain --force still starts the layers from scratch
+            _, out = _cli(["init", "--wiki", str(w), "--base", "generic", "--force"])
+            self.assertEqual(out["config"]["classifier"], {"add": {}, "remove": {}})
+
+    def test_normalize_host(self):
+        self.assertEqual(dc.normalize_host("HTTPS://www.Example.org/papers/"), "example.org/papers")
+        self.assertEqual(dc.normalize_host("*.edu"), "*.edu")
+
     def test_add_remove_round_trip(self):
         with tempfile.TemporaryDirectory() as t:
             w = _wiki(t)
