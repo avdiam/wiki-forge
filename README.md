@@ -179,7 +179,10 @@ currencies; a wiki in another language adds its own phrases. A wiki without
 the file uses `generic`.
 
 **Lint thresholds.** Staleness windows are `stale_days` / `stale_source_days`
-in `wiki/.meta/lint-config.json` (defaults 90 / 180).
+in `wiki/.meta/lint-config.json` (defaults 90 / 180). Age alone never flags a
+page: `stale` needs a source ingested after the page's last edit that links to
+it (`stale_days` is the grace window), and `stale_source` counts only sources
+with a fetchable URL that are due a `check_source_freshness.py` poll.
 
 **Change it later.** `/wiki-init --reconfigure` redoes the domain profile and
 the writing preferences of an existing wiki, and touches nothing else.

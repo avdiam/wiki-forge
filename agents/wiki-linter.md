@@ -47,8 +47,10 @@ python "${CLAUDE_PLUGIN_ROOT}/scripts/lint_wiki.py" <wiki> --only orphans,broken
 ```
 
 Check meanings: `orphans` (no inbound wikilinks; self-links don't count),
-`broken_links`, `missing_frontmatter`, `stale` (`stale: true` or
-`last_updated` older than the threshold), `low_confidence` (< 0.5),
+`broken_links`, `missing_frontmatter`, `stale` (`stale: true`, or sources
+ingested after the page's `last_updated` link to it without an edit; the
+reason lists them), `stale_source` (pollable sources due a
+`check_source_freshness.py --stale-only` poll), `low_confidence` (< 0.5),
 `index_drift`, `source_backlog` (vault files with no source page); the
 rest are named for what they flag.
 
@@ -96,8 +98,11 @@ issues. For each of these, read the actual pages with your own judgment:
    - Pages that obviously belong in a different category than the one in their frontmatter
    - New categories that seem to duplicate existing ones
 
-3. **Stale facts.** For any page flagged `stale: true` or very old, read it
-   and ask: "Does any newer page contradict this?" Note any that do.
+3. **Stale facts.** For 3–5 `stale` pages (most newer sources first), read
+   the page and the newer source pages its reason lists, and ask: "Does a
+   newer source add or change a fact this page should carry?" Note the
+   page, the fact and the source. A passing mention needs no edit. Age
+   alone is not staleness; don't sample pages for being old.
 
 4. **Summary quality.** Sample a handful of pages and check whether their
    `summary:` field is actually useful for retrieval — one clear sentence,

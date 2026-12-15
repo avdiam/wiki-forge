@@ -246,8 +246,11 @@ class TestConsumers(unittest.TestCase):
 
     def test_lint_stale_days_from_lint_config(self):
         old = (date.today() - timedelta(days=40)).isoformat()
+        newer = (date.today() - timedelta(days=10)).isoformat()
         pages = {"p": {"path": "pages/concepts/p.md", "type": "concepts",
-                       "frontmatter": {"last_updated": old}}}
+                       "frontmatter": {"last_updated": old}, "body": ""},
+                 "s": {"path": "pages/sources/s.md", "type": "sources",
+                       "frontmatter": {"captured": newer}, "body": "[[p]]"}}
         self.assertEqual(lint_wiki.check_stale(pages), [])
         self.assertEqual(len(lint_wiki.check_stale(pages, 30)), 1)
 

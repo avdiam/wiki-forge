@@ -9,7 +9,7 @@ Checks:
     - orphans                 pages with no inbound [[wikilinks]]
     - broken_links            wikilinks pointing at pages that don't exist
     - missing_frontmatter     pages missing required fields
-    - stale                   stale:true OR last_updated > 90 days ago
+    - stale                   stale:true OR a source ingested later links here without an edit (90-day grace)
     - low_confidence          confidence < 0.5
     - index_drift             page dirs vs pages/indexes/index-*.md mismatch
     - source_backlog          vault/ files with no matching pages/sources/ page
@@ -17,7 +17,7 @@ Checks:
     - overview_staleness      overview.md refresh marker lags log.md ingest count by >=5
     - single_page_categories  categories with exactly one page (folds should be flat)
     - long_summary            summary: fields >30 words or multi-sentence
-    - stale_source            source pages whose captured: is older than 180 days
+    - stale_source            pollable source pages captured > 180 days ago and not polled since (or bad captured:)
     - drifted_sources         source pages flagged source_drifted:true by check_source_freshness.py
     - duplicate_sources       two or more source pages sharing the same source_hash
     - asymmetric_contradictions  A contradicts B but B doesn't list A
@@ -273,22 +273,83 @@ def check_missing_frontmatter(pages: dict) -> list[dict]:
     return issues
 
 
-def check_stale(pages: dict, days: int = STALE_DAYS) -> list[dict]:
+def _iso_date(value) -> date | None:
+    try:
+        return datetime.strptime(str(value), "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+LOG_INGEST_RE = re.compile(r"^## \[(\d{4}-\d{2}-\d{2})[^\]]*\] ingest\b")
+
+
+def ingest_dates(wiki_root: Path) -> dict[str, date]:
+    """Slug → date of the ingest that created it, from `log.md` `- Created:` lines.
+
+    Accepts every form append_log.py has written (`pages/sources/x.md`,
+    `sources/x`, bare `x`). First creation wins.
+    """
+    log_path = wiki_root / "log.md"
+    out: dict[str, date] = {}
+    if not log_path.is_file():
+        return out
+    current: date | None = None
+    for line in log_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        if line.startswith("## "):
+            m = LOG_INGEST_RE.match(line)
+            current = _iso_date(m.group(1)) if m else None
+        elif current and line.startswith("- Created:"):
+            for token in line[len("- Created:"):].split(","):
+                slug = token.strip().replace("\\", "/").split("/")[-1]
+                slug = slug[:-3] if slug.endswith(".md") else slug
+                if slug:
+                    out.setdefault(slug, current)
+    return out
+
+
+def check_stale(pages: dict, days: int = STALE_DAYS,
+                ingested: dict[str, date] | None = None) -> list[dict]:
+    """Pages marked `stale: true`, plus pages with unmerged newer sources.
+
+    Age alone is not staleness: a page untouched for months is usually just
+    finished (s160: 572 age-only flags, 0 stale facts in the linter's sample).
+    The signal is a non-source page that a source page ingested *after* the
+    page's `last_updated` links to, while the page itself was not edited:
+    newer material on its topic arrived and was not merged.
+    A source's ingest date comes from `ingested` (`ingest_dates()`, the
+    log.md creation date), else its `captured:`. Not its `last_updated`:
+    later touch-ups bump that and would fake newness.
+    `days` is a grace window: a page edited within it is never flagged, so
+    hubs that new sources link to in passing don't churn. Source pages are
+    snapshots and only flag on `stale: true` (`stale_source` covers them).
+    """
+    ingested = ingested or {}
     issues: list[dict] = []
     cutoff = date.today() - timedelta(days=days)
+    newer: dict[str, list[str]] = {}
+    for s_slug, src in pages.items():
+        if src["type"] != "sources":
+            continue
+        s_date = ingested.get(s_slug) or _iso_date(src["frontmatter"].get("captured"))
+        if s_date is None:
+            continue
+        for target in set(find_wikilinks(src["body"])):
+            page = pages.get(target)
+            if page is None or page["type"] == "sources":
+                continue
+            last = _iso_date(page["frontmatter"].get("last_updated"))
+            if last is not None and last < cutoff and s_date > last:
+                newer.setdefault(target, []).append(s_slug)
     for slug, info in pages.items():
         fm = info["frontmatter"]
         if fm.get("stale") is True:
             issues.append({"page": info["path"], "reason": "stale: true in frontmatter"})
-            continue
-        last = fm.get("last_updated")
-        if isinstance(last, str):
-            try:
-                dt = datetime.strptime(last, "%Y-%m-%d").date()
-                if dt < cutoff:
-                    issues.append({"page": info["path"], "reason": f"last_updated {last} (> {days} days ago)"})
-            except ValueError:
-                pass
+        elif slug in newer:
+            srcs = sorted(newer[slug])
+            issues.append({"page": info["path"], "newer_sources": srcs,
+                           "reason": f"last_updated {fm.get('last_updated')}; "
+                                     f"{len(srcs)} newer source(s) link here without an edit: "
+                                     + ", ".join(srcs)})
     return issues
 
 
@@ -424,30 +485,68 @@ def check_duplicate_sources(pages: dict) -> list[dict]:
 STALE_SOURCE_DAYS = 180
 
 
-def check_stale_source(pages: dict, days: int = STALE_SOURCE_DAYS) -> list[dict]:
-    """Source pages whose `captured:` is older than 180 days.
+def _last_checked(wiki_root: Path) -> dict[str, date]:
+    """Latest real poll date per slug from `.meta/source_freshness.jsonl`.
 
-    Surfaces a review queue for upstream content that may have drifted since
-    capture — addresses [[llm-wiki-failure-modes]] #8 (dynamic-data mismatch).
-    Flags source pages only; `captured:` is not expected on other page types.
+    A real poll fetched the URL: rows with `http_status` "skipped" (no URL,
+    paywalled) or "error" (network failure) don't count as a check.
     """
+    path = wiki_root / ".meta" / "source_freshness.jsonl"
+    out: dict[str, date] = {}
+    if not path.is_file():
+        return out
+    for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if row.get("http_status") in ("skipped", "error", None):
+            continue
+        polled = _iso_date(str(row.get("polled_at", ""))[:10])
+        slug = row.get("slug")
+        if polled and isinstance(slug, str) and (slug not in out or polled > out[slug]):
+            out[slug] = polled
+    return out
+
+
+def check_stale_source(pages: dict, wiki_root: Path, days: int = STALE_SOURCE_DAYS) -> list[dict]:
+    """Source pages due a freshness poll, plus malformed `captured:` fields.
+
+    The queue `check_source_freshness.py --stale-only` drains: a source
+    captured more than `days` ago, with an upstream URL the poller can fetch
+    (not paywalled), and no real poll within `days`. Paywalled and URL-less
+    sources are never pollable, so age alone would flag them forever (s160:
+    272 of 315 age-only flags). Addresses [[llm-wiki-failure-modes]] #8
+    (dynamic-data mismatch); `drifted_sources` reports what the polls find.
+    """
+    from check_source_freshness import is_paywalled, read_url_from_vault, resolve_vault_path
     issues: list[dict] = []
-    cutoff = date.today() - timedelta(days=days)
+    today = date.today()
+    cutoff = today - timedelta(days=days)
+    checked = _last_checked(wiki_root)
     for slug, info in pages.items():
         if info["type"] != "sources":
             continue
-        captured = info["frontmatter"].get("captured")
+        fm = info["frontmatter"]
+        captured = fm.get("captured")
         if not isinstance(captured, str):
             issues.append({"page": info["path"], "reason": "captured: missing"})
             continue
-        try:
-            dt = datetime.strptime(captured, "%Y-%m-%d").date()
-        except ValueError:
+        dt = _iso_date(captured)
+        if dt is None:
             issues.append({"page": info["path"], "reason": f"captured: '{captured}' unparseable"})
             continue
-        if dt < cutoff:
-            age = (date.today() - dt).days
-            issues.append({"page": info["path"], "reason": f"captured {captured} ({age} days old, >{days})"})
+        if dt >= cutoff or (slug in checked and checked[slug] >= cutoff):
+            continue
+        sources = fm.get("sources") if isinstance(fm.get("sources"), list) else []
+        vault_file = resolve_vault_path(wiki_root, sources)
+        url = read_url_from_vault(vault_file) if vault_file else None
+        if url is None or is_paywalled(url):
+            continue
+        last = f"last polled {checked[slug].isoformat()}" if slug in checked else "never polled"
+        issues.append({"page": info["path"],
+                       "reason": f"captured {captured} ({(today - dt).days} days old), {last}; "
+                                 f"run check_source_freshness.py --stale-only"})
     return issues
 
 
@@ -1000,7 +1099,7 @@ def build_report(wiki_root: Path, vault_dir: Path | None = None, pages: dict | N
         "orphans": check_orphans(pages),
         "broken_links": check_broken_links(pages),
         "missing_frontmatter": check_missing_frontmatter(pages),
-        "stale": check_stale(pages, int(config.get("stale_days", STALE_DAYS))),
+        "stale": check_stale(pages, int(config.get("stale_days", STALE_DAYS)), ingest_dates(wiki_root)),
         "low_confidence": check_low_confidence(pages),
         "index_drift": check_index_drift(wiki_root, pages),
         "source_backlog": check_source_backlog(vault_dir, pages),
@@ -1016,7 +1115,8 @@ def build_report(wiki_root: Path, vault_dir: Path | None = None, pages: dict | N
         "unknown_category": check_unknown_category(wiki_root, pages),
         "single_source_unverified": check_single_source_unverified(pages),
         "long_summary": check_long_summary(pages),
-        "stale_source": check_stale_source(pages, int(config.get("stale_source_days", STALE_SOURCE_DAYS))),
+        "stale_source": check_stale_source(pages, wiki_root,
+                                           int(config.get("stale_source_days", STALE_SOURCE_DAYS))),
         "asymmetric_contradictions": check_asymmetric_contradictions(pages),
         "invalid_typed_links": check_invalid_typed_links(pages),
         "artifact_presence": check_artifact_presence(pages, config),
@@ -1110,7 +1210,7 @@ def render_human(report: dict) -> str:
 
     if report["stale_source"]:
         lines.append("")
-        lines.append("Stale source pages (captured > 180 days ago or missing):")
+        lines.append("Source pages due a freshness poll (old, pollable, not polled recently) or missing captured:")
         for item in report["stale_source"][:20]:
             lines.append(f"  {item['page']}: {item['reason']}")
 

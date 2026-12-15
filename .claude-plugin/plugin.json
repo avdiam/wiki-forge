@@ -1,7 +1,7 @@
 {
   "name": "wiki-forge",
   "description": "Turn your AI agent into a knowledge compiler. Feed sources once and build a persistent, cross-referenced wiki that compounds over time: approval-gated ingest, cited answers, contradiction tracking, claim-level provenance, hybrid keyword + semantic search, graph queries and a three-pass lint. Works for any domain: a per-wiki profile sets the taxonomy, trusted sources and writing style. Eighteen skills, four subagents. Based on Karpathy's LLM Wiki pattern.",
-  "version": "0.28.3",
+  "version": "0.28.4",
   "author": {
     "name": "wiki-forge Contributors"
   },
