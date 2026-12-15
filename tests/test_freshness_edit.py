@@ -221,5 +221,58 @@ class EditSourcePageForDriftTests(unittest.TestCase):
         self.assertEqual(before, after)
 
 
+class RebaselineTests(unittest.TestCase):
+    """latest_baseline: a `rebaseline: true` row resets it; poll_one writes one (s160)."""
+
+    def _jsonl(self, rows: list[dict]) -> Path:
+        import json
+        p = _write_temp("".join(json.dumps(r) + "\n" for r in rows))
+        self.addCleanup(p.unlink)
+        return p
+
+    def test_first_baseline_without_reset(self):
+        import check_source_freshness as cf
+        p = self._jsonl([{"slug": "a", "baseline_hash": "h1"},
+                         {"slug": "a", "baseline_hash": "h1", "drifted": True},
+                         {"slug": "b", "baseline_hash": "x"}])
+        self.assertEqual(cf.latest_baseline(p, "a"), "h1")
+        self.assertIsNone(cf.latest_baseline(p, "zzz"))
+
+    def test_last_rebaseline_wins(self):
+        import check_source_freshness as cf
+        p = self._jsonl([{"slug": "a", "baseline_hash": "h1"},
+                         {"slug": "a", "baseline_hash": "h2", "rebaseline": True},
+                         {"slug": "a", "baseline_hash": "h2", "drifted": False},
+                         {"slug": "a", "baseline_hash": "h3", "rebaseline": True}])
+        self.assertEqual(cf.latest_baseline(p, "a"), "h3")
+
+    def test_poll_one_rebaseline_records_current_hash(self):
+        import check_source_freshness as cf
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            (root / "wiki" / "pages" / "sources").mkdir(parents=True)
+            (root / "vault").mkdir()
+            (root / "vault" / "s.md").write_text("---\nurl: https://example.org/s\n---\nx\n", encoding="utf-8")
+            page = root / "wiki" / "pages" / "sources" / "s.md"
+            page.write_text("---\ntitle: S\nsource_drifted: true\n---\n\nbody\n", encoding="utf-8")
+            jsonl = root / "wiki" / ".meta" / "source_freshness.jsonl"
+            jsonl.parent.mkdir()
+            jsonl.write_text('{"slug": "s", "baseline_hash": "old"}\n', encoding="utf-8")
+            fm = {"sources": ["vault/s.md"]}
+            orig = cf.http_fetch
+            cf.http_fetch = lambda url: (200, "<html><body><p>new text</p></body></html>", None)
+            try:
+                drift = cf.poll_one(root / "wiki", "s", page, fm, jsonl, dry_run=True)
+                row = cf.poll_one(root / "wiki", "s", page, fm, jsonl, dry_run=True, rebaseline=True)
+            finally:
+                cf.http_fetch = orig
+            self.assertTrue(drift["drifted"])
+            self.assertFalse(row["drifted"])
+            self.assertTrue(row["rebaseline"])
+            self.assertEqual(row["baseline_hash"], row["content_hash"])
+            cf.append_freshness_row(root / "wiki", row)
+            self.assertEqual(cf.latest_baseline(jsonl, "s"), row["content_hash"])
+
+
 if __name__ == "__main__":
     unittest.main()

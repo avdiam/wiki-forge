@@ -19,10 +19,14 @@ is preserved — this script uses html.parser, hashlib, urllib.request only.
 Usage:
     python check_source_freshness.py <wiki-root> [--stale-only] [--dry-run]
                                       [--limit N] [--slug <slug>]
+    python check_source_freshness.py <wiki-root> --slug <slug> --rebaseline
 
 `--stale-only` polls only sources whose `captured:` is older than 180
 days. `--dry-run` skips JSONL writes and source-page edits but still
 prints planned actions. `--slug <slug>` polls a single named slug.
+`--rebaseline` (with `--slug`) records the current content as the new
+baseline: run it after a drift is reviewed as harmless or re-ingested,
+together with clearing the page's `source_drifted` flag and callout.
 
 Exit codes:
     0 — all polls completed (drift may have been recorded)
@@ -157,16 +161,19 @@ def http_fetch(url: str) -> tuple[Optional[int], Optional[str], Optional[str]]:
 
 
 def latest_baseline(jsonl_path: Path, slug: str) -> Optional[str]:
-    """Return the first-ever baseline_hash for `slug`, or None.
+    """Return the current baseline_hash for `slug`, or None.
 
-    The baseline is the `baseline_hash` recorded on the slug's first row
-    in source_freshness.jsonl (where baseline_hash == content_hash and
-    drifted == false). If no row exists yet, returns None — caller
+    The baseline is the `baseline_hash` on the slug's most recent
+    `rebaseline: true` row (written by `--rebaseline` after a drift is
+    reviewed or re-ingested), else on its first row with a hash: the
+    first successful poll. Without the reset, a reviewed drift would
+    re-fire on every later poll. No row yet → None, and the caller
     establishes the baseline on this poll.
     """
     if not jsonl_path.is_file():
         return None
-    baseline: Optional[str] = None
+    first: Optional[str] = None
+    reset: Optional[str] = None
     with jsonl_path.open("r", encoding="utf-8") as f:
         for line in f:
             try:
@@ -176,10 +183,13 @@ def latest_baseline(jsonl_path: Path, slug: str) -> Optional[str]:
             if row.get("slug") != slug:
                 continue
             bh = row.get("baseline_hash")
-            if isinstance(bh, str) and bh:
-                baseline = bh
-                break  # first row for this slug
-    return baseline
+            if not (isinstance(bh, str) and bh):
+                continue
+            if row.get("rebaseline") is True:
+                reset = bh
+            elif first is None:
+                first = bh
+    return reset or first
 
 
 def read_url_from_vault(vault_file: Path) -> Optional[str]:
@@ -274,6 +284,7 @@ def poll_one(
     jsonl_path: Path,
     *,
     dry_run: bool,
+    rebaseline: bool = False,
 ) -> dict:
     """Poll one source. Returns the row appended (or that would be appended on dry-run)."""
     from datetime import datetime
@@ -329,7 +340,14 @@ def poll_one(
     base_row["content_hash"] = content_hash
 
     baseline = latest_baseline(jsonl_path, slug)
-    if baseline is None:
+    if rebaseline:
+        # Reviewed or re-ingested drift: the current content becomes the
+        # baseline. The source page is left alone (clearing its flag is the
+        # reviewer's or the ingestor's edit).
+        base_row["baseline_hash"] = content_hash
+        base_row["drifted"] = False
+        base_row["rebaseline"] = True
+    elif baseline is None:
         # Establish baseline on first successful poll.
         base_row["baseline_hash"] = content_hash
         base_row["drifted"] = False
@@ -352,7 +370,12 @@ def main(argv: list[str]) -> int:
                    help="Don't write JSONL or edit source pages — print planned actions only")
     p.add_argument("--limit", type=int, default=0, help="Stop after N polls (0 = no limit)")
     p.add_argument("--slug", default=None, help="Poll a single slug only")
+    p.add_argument("--rebaseline", action="store_true",
+                   help="With --slug: record the current content as the new baseline "
+                        "(after a drift is reviewed or re-ingested); never flags drift")
     args = p.parse_args(argv)
+    if args.rebaseline and not args.slug:
+        p.error("--rebaseline needs --slug")
 
     wiki_root = Path(args.wiki).resolve()
     stale_days = stale_source_days(wiki_root)
@@ -392,7 +415,8 @@ def main(argv: list[str]) -> int:
         # Capture baseline-existence BEFORE poll_one runs, so we can label
         # the first-successful-poll case as "baseline" rather than "ok".
         had_baseline = latest_baseline(jsonl_path, slug) is not None
-        row = poll_one(wiki_root, slug, source_page, fm, jsonl_path, dry_run=args.dry_run)
+        row = poll_one(wiki_root, slug, source_page, fm, jsonl_path,
+                       dry_run=args.dry_run, rebaseline=args.rebaseline)
         if not args.dry_run:
             append_freshness_row(wiki_root, row)
         # Compact human line per slug — easier to scan than the JSONL.
@@ -402,6 +426,8 @@ def main(argv: list[str]) -> int:
             network_failures += 1
         elif row["reason"]:
             tag = f"skip:{row['reason']}"
+        elif row.get("rebaseline") and row["content_hash"]:
+            tag = "rebaselined"
         elif row["drifted"]:
             tag = "DRIFTED"
         elif row["content_hash"]:

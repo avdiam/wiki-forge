@@ -22,6 +22,12 @@ drift cycle and needs three extras on top of the normal merge:
   from the brief. The hash field carries the content-identity of the
   most recently ingested version, not the original capture; the merge
   append handles the version history in the body.
+- Reset the poll baseline before the commit:
+  `python "${CLAUDE_PLUGIN_ROOT}/scripts/check_source_freshness.py" <wiki> --slug <source-slug> --rebaseline`
+  and stage `<wiki>/.meta/source_freshness.jsonl` with the pages. The
+  poller otherwise compares against the first baseline it ever recorded
+  and re-flags the page on the next poll. If the command fails (network),
+  commit anyway and report the missed reset.
 
 A manual re-ingest of the same source (re-running `/wiki-ingest` on an
 unchanged-or-edited vault file without a drift cycle in between) follows
