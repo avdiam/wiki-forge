@@ -119,6 +119,14 @@ class EditSourcePageForDriftTests(unittest.TestCase):
         # H1 title preserved.
         self.assertIn("# Test Source", after)
 
+    def test_writes_lf_line_endings(self):
+        """The edit writes LF on every platform (s160: Windows got CRLF)."""
+        path = self._make("---\ntitle: T\ntype: source\n---\n\n# T\n\nBody.\n")
+        self.assertTrue(edit_source_page_for_drift(path))
+        raw = path.read_bytes()
+        self.assertNotIn(b"\r\n", raw)
+        self.assertIn(b"source_drifted: true\n", raw)
+
     def test_idempotent_remark(self):
         """Page already marked source_drifted: true → no change."""
         already_marked = (

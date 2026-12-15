@@ -240,9 +240,9 @@ def edit_source_page_for_drift(source_page: Path) -> bool:
                "this page from the new vault file.\n")
     if "Source drift detected" in body:
         # Idempotent re-mark: callout already present, just inject the frontmatter field.
-        source_page.write_text(new_fm + "\n\n" + body, encoding="utf-8")
+        source_page.write_text(new_fm + "\n\n" + body, encoding="utf-8", newline="\n")
     else:
-        source_page.write_text(new_fm + "\n\n" + callout + "\n" + body, encoding="utf-8")
+        source_page.write_text(new_fm + "\n\n" + callout + "\n" + body, encoding="utf-8", newline="\n")
     return True
 
 
@@ -262,7 +262,7 @@ def append_freshness_row(wiki_root: Path, row: dict) -> None:
     meta_dir = wiki_root / ".meta"
     meta_dir.mkdir(exist_ok=True)
     log_path = meta_dir / "source_freshness.jsonl"
-    with log_path.open("a", encoding="utf-8") as f:
+    with log_path.open("a", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
