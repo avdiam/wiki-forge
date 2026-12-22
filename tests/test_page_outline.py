@@ -9,6 +9,8 @@ Run:  python run_tests.py   (from the tests dir; or run this file directly)
 """
 
 import io
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -120,6 +122,16 @@ class CliTests(unittest.TestCase):
     def test_default_gate_lists_small_pages_only(self):
         code, out = self.run_cli("hub", "tiny")
         self.assertEqual(out.strip(), "page_outline: 0 large (>= 20000 chars); read in full: hub, tiny")
+
+    def test_non_cp1252_heading(self):
+        """A heading cp1252 can't encode must not crash a Windows console run."""
+        (self.wiki / "pages" / "concepts" / "arrow.md").write_text(
+            "# T\n\n## Ask \u2192 allow\nx\n", encoding="utf-8")
+        r = subprocess.run(
+            [sys.executable, page_outline.__file__, str(self.wiki), "arrow", "--min-chars", "1"],
+            capture_output=True, env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
+        self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace"))
+        self.assertIn("## Ask \u2192 allow", r.stdout.decode("utf-8"))
 
     def test_bad_wiki(self):
         with redirect_stdout(io.StringIO()):

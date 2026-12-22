@@ -22,6 +22,9 @@ Working toward 1.0.0.
 - 0.28.7: fixes for Python 3.9 (profile writing in `/wiki-init`, source-drift
   marking, batch capture), a leak-guard test, and a CI workflow for Linux,
   Windows and macOS.
+- 0.28.8: agent run times read from a transcript no longer count records written
+  before the dispatch, and `page_outline.py` prints non-Latin headings on
+  Windows consoles.
 
 ## 0.26–0.27 (December 2026)
 
