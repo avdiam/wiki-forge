@@ -574,5 +574,22 @@ class AnchorCliTests(unittest.TestCase):
         self.assertEqual(rc, 2)
 
 
+class KeptCorpusTests(unittest.TestCase):
+    def test_kept_corpus_gives_the_same_result(self):
+        """A kept `read_vault()` list and a fresh walk agree on every tier."""
+        with tempfile.TemporaryDirectory() as td:
+            vault = Path(td)
+            (vault / "a.md").write_text("One.\n\nThe `quick` brown fox jumps.\n", encoding="utf-8")
+            (vault / "b.md").write_text("A brown fox sleeps all day.\n", encoding="utf-8")
+            corpus = list(tc.read_vault(vault))
+            for q in ("quick brown fox jumps", "brown fox hides", "unrelated words entirely"):
+                fresh, kept = tc.trace(vault, q), tc.trace(vault, q, corpus=corpus)
+                fresh.pop("duration_ms"), kept.pop("duration_ms")
+                self.assertEqual(fresh, kept)
+            self.assertEqual(tc.trace(vault, "brown fox hides")["match_type"], "fuzzy")
+            self.assertEqual(
+                tc.trace(vault, "brown fox hides", verbatim_only=True)["match_type"], "none")
+
+
 if __name__ == "__main__":
     unittest.main()

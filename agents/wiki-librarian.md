@@ -70,7 +70,9 @@ python "${CLAUDE_PLUGIN_ROOT}/scripts/page_outline.py" <wiki> <page-1> <page-2> 
 ```
 
 Its first line names the pages under the size gate (20K chars) as "read in
-full": read those in full. Each large page (hubs run 20–125K chars) gets a
+full": Read each of those with no `offset` or `limit`. A small page cut off
+after its opening sections loses its evidence, open questions and
+contradictions, which sit at the end. Each large page (hubs run 20–125K chars) gets a
 block listing its frontmatter and H2 sections as 1-based inclusive line
 ranges with sizes. For a large page, **don't Read it whole**:
 

@@ -165,6 +165,21 @@ def iter_vault_files(vault_root: Path):
         yield rel, path
 
 
+def read_vault(vault_root: Path):
+    """Yield (relative_path, [(line, paragraph, normalized)]) per vault file.
+
+    One file at a time, so a single trace never holds the vault in memory. A
+    caller with many claims keeps `list(read_vault(root))` and passes it to
+    `trace(corpus=...)`: normalizing the vault is the expensive part.
+    """
+    for rel, path in iter_vault_files(vault_root):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        yield rel, [(line, para, normalize(para)) for line, para in iter_paragraphs(text)]
+
+
 def _window(paragraph: str, needle_norm: str, max_chars: int) -> str:
     """Trim an over-long paragraph to a readable window around the match.
 
@@ -246,6 +261,8 @@ def trace(
     min_score: float = 0.5,
     max_chars: int = 600,
     strong_score: float = STRONG_SCORE_DEFAULT,
+    corpus: list | None = None,
+    verbatim_only: bool = False,
 ) -> dict:
     """Resolve a quote/claim to its vault provenance.
 
@@ -258,6 +275,9 @@ def trace(
     extracted, reformatted past what normalize() folds) or `topical_noise`
     (vocabulary overlap, not provenance). Fuzzy payloads additionally carry
     `strong_score` and a `fuzzy_tiers` count summary over the returned results.
+
+    `corpus` is a kept `read_vault()` list, to reuse one vault read across
+    claims. `verbatim_only` skips the fuzzy fallback.
     """
     t0 = time.monotonic()
     q_norm = normalize(query)
@@ -267,16 +287,11 @@ def trace(
     fuzzy: list[dict] = []
     files_searched = 0
 
-    for rel, path in iter_vault_files(vault_root):
+    for rel, paragraphs in (corpus if corpus is not None else read_vault(vault_root)):
         files_searched += 1
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
         rel_posix = rel.as_posix()
         slug = rel.stem
-        for start_line, para in iter_paragraphs(text):
-            para_norm = normalize(para)
+        for start_line, para, para_norm in paragraphs:
             if q_norm and q_norm in para_norm:
                 verbatim.append(
                     {
@@ -286,7 +301,7 @@ def trace(
                         "paragraph": _window(para, q_norm, max_chars),
                     }
                 )
-            elif not verbatim and q_words:
+            elif not verbatim and q_words and not verbatim_only:
                 # Only bother scoring for the fallback while no verbatim hit
                 # has been seen anywhere — verbatim always wins outright.
                 p_words = content_words(para)
