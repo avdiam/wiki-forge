@@ -147,6 +147,42 @@ class TestTranscriptEnrichment(unittest.TestCase):
             self.assertEqual(r["tool_uses"], 1)               # filled: block had none
             self.assertEqual(r["models"], ["claude-sonnet-5-5"])
 
+    def _write_timed(self, root, cwd, agent_id, recs):
+        d = Path(root) / pau.project_slug(cwd) / "session-1" / "subagents"
+        d.mkdir(parents=True)
+        with open(d / f"agent-{agent_id}.jsonl", "w", encoding="utf-8") as fh:
+            for typ, pid, ts in recs:
+                fh.write(json.dumps({"type": typ, "promptId": pid, "message": {},
+                                     "timestamp": f"2026-12-22T{ts}.000Z"}) + "\n")
+
+    def _duration(self, recs):
+        with tempfile.TemporaryDirectory() as root:
+            cwd = os.path.join(root, "proj")
+            self._write_timed(root, cwd, "abc", recs)
+            r = pau.parse_usage_text("")
+            pau.enrich(r, ["abc"], cwd, projects_root=root)
+            self.assertEqual(r["duration_source"], "transcript")
+            return r["duration_ms"]
+
+    def test_duration_ignores_early_attachments(self):
+        """Attachments stamped before the dispatch must not stretch the first span."""
+        self.assertEqual(self._duration([
+            ("attachment", None, "18:00:00"),
+            ("attachment", None, "18:10:00"),
+            ("user", "p1", "18:20:00"),
+            ("assistant", None, "18:23:00"),
+        ]), 180000)
+
+    def test_duration_excludes_resume_gap(self):
+        """An attachment written while the agent was paused belongs to no turn."""
+        self.assertEqual(self._duration([
+            ("user", "p1", "18:00:00"),
+            ("assistant", None, "18:01:00"),
+            ("attachment", None, "18:29:00"),
+            ("user", "p2", "18:30:00"),
+            ("assistant", None, "18:30:30"),
+        ]), 90000)
+
     def test_missing_transcript(self):
         with tempfile.TemporaryDirectory() as root:
             r = pau.parse_usage_text("")

@@ -37,6 +37,10 @@ import re
 import sys
 from pathlib import Path
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
 PAGE_TYPES = ("sources", "concepts", "entities", "comparisons", "syntheses")
 DEFAULT_MIN_CHARS = 20000
 FENCE_RE = re.compile(r"^\s*(```|~~~)")

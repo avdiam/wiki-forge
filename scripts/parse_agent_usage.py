@@ -141,6 +141,9 @@ def read_transcript(path: str) -> dict:
     # promptId None, so they belong to the turn they follow; keying spans by
     # promptId alone merged them into one span that covered every relay and
     # wait gap between turns (s139: durations 2.5-4x real).
+    # Only user/assistant records count: a transcript can open with
+    # `attachment` records stamped long before the dispatch (s162: durations
+    # 2-7x real, growing with each dispatch in the session).
     spans: list = []
     cur_pid = object()
     with open(path, encoding="utf-8") as fh:
@@ -150,7 +153,7 @@ def read_transcript(path: str) -> dict:
             except ValueError:
                 continue
             ts = _parse_ts(rec.get("timestamp"))
-            if ts is not None:
+            if ts is not None and rec.get("type") in ("user", "assistant"):
                 pid = rec.get("promptId")
                 if not spans or (pid is not None and pid != cur_pid):
                     spans.append([ts, ts])
