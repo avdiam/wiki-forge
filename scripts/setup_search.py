@@ -32,6 +32,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
 MODEL_NAME = "all-MiniLM-L6-v2"
 HF_BASE = f"https://huggingface.co/sentence-transformers/{MODEL_NAME}/resolve/main"
 

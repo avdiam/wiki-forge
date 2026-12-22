@@ -59,6 +59,10 @@ import sys
 from pathlib import Path
 from statistics import median
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
 GROWTH_GATE = 30_000
 OUTPUT_PERFLAG_GATE = 5_000  # provisional — cache-immune throughput proxy (see docstring)
 TARGET_N = 5
