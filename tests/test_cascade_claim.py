@@ -17,6 +17,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 # Locate the helper-scripts dir in either the live (dev/tests/ -> wiki-forge/scripts)
@@ -277,6 +278,31 @@ class CascadeEndToEndTests(unittest.TestCase):
         self.assertEqual(dep_slugs, {"person"})
         self.assertNotIn("topic-a", dep_slugs)
         self.assertNotIn("topic-b", dep_slugs)
+
+    def test_vault_is_read_once(self):
+        """Many claims share one vault read, and repeated traces hit the cache."""
+        body = "# P\n\n" + "".join(
+            f"- Claim number {w} rests on this sentence. *[AMBIGUOUS]* {{#claim-{w}}}\n"
+            for w in ("alpha", "beta", "gamma"))
+        with tempfile.TemporaryDirectory() as td:
+            vault = Path(td)
+            for w in ("alpha", "beta", "gamma"):
+                (vault / f"{w}.md").write_text(
+                    f"Intro.\n\nClaim number {w} rests on this sentence.\n", encoding="utf-8")
+            fm = {"sources": [f"vault/{w}.md" for w in ("alpha", "beta", "gamma")]}
+            pages = {s: _page(f"pages/concepts/{s}.md", "concepts", fm, body) for s in ("p", "q")}
+            with mock.patch.object(cc.trace_claim, "read_vault",
+                                   wraps=cc.trace_claim.read_vault) as read, \
+                    mock.patch.object(cc.trace_claim, "trace",
+                                      wraps=cc.trace_claim.trace) as trace:
+                rows = cc.cascade(pages, vault)
+        self.assertEqual(read.call_count, 1)
+        self.assertEqual(trace.call_count, 3)  # one per distinct claim text
+        self.assertEqual(len(rows), 6)
+        for row in rows:
+            self.assertEqual(row["provenance"], "verbatim")
+            self.assertEqual(row["sources"], [row["claim_id"].replace("claim-", "")])
+            self.assertEqual({d["slug"] for d in row["blast_radius"][0]["dependents"]}, {"p", "q"})
 
     def test_clean_anchored_claim_not_queued(self):
         pages = {

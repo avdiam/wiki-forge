@@ -16,7 +16,7 @@ section dishonest about what's actually in the wiki. The pages under
 
 **How deeply to read (two tiers, s144).** "In full" below means the
 playbook's step 2 rule: run `page_outline.py` once over the dispatched list,
-read small pages whole and large ones by outline (frontmatter, lead, and
+read small pages whole (no `offset`/`limit`) and large ones by outline (frontmatter, lead, and
 every section bearing on the topic). Skimmed pages don't need an outline.
 - **Shape A, no skim tier (25 pages or fewer):** read every dispatched page in
   full. Neighbor order is by hop distance and slug, not relevance, so rank

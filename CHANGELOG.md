@@ -27,6 +27,9 @@ Working toward 1.0.0.
   Windows consoles.
 - 0.28.9: the last seven scripts that printed in the console's own encoding now
   print UTF-8, with a test that covers every script.
+- 0.28.10: the mechanical lint reads the vault once instead of once per anchored
+  claim (about two minutes down to two seconds on a 700-page wiki), and surveys
+  read small pages whole.
 
 ## 0.26–0.27 (December 2026)
 

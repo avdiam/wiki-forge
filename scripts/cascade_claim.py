@@ -40,9 +40,9 @@ This module is a library first: `lint_wiki.check_cascade` is the shipped surface
 demand surfaces (incremental-slice lock). A minimal `main()` is provided for
 live verification / debugging only — it is not a user-facing skill.
 
-Cost note: each at-risk anchored claim costs one `trace_claim.trace` vault walk.
-Anchors are opt-in and deliberately sparse, so the per-lint cost is bounded; if
-anchor density ever grows large, batch the vault read once across claims.
+Cost note: `cascade` reads and normalizes the vault once (`VaultTracer`) and
+traces each distinct claim text once. A vault walk per claim made this 99% of
+the mechanical lint's run time (s162: 126 traces, over two minutes).
 
 Usage (debug):
     python cascade_claim.py <wiki-root> [--vault DIR] [--json]
@@ -124,8 +124,33 @@ def inline_attribution(body_lines: list[str], claim_line_no: int) -> str | None:
     return None
 
 
+class VaultTracer:
+    """Verbatim source slugs per claim, over one shared vault read.
+
+    The vault is read on the first trace, so a run with no claim to trace
+    costs nothing.
+    """
+
+    def __init__(self, vault_root: Path | None):
+        self.root = vault_root if vault_root is not None and vault_root.is_dir() else None
+        self._corpus: list | None = None
+        self._slugs: dict = {}
+
+    def verbatim_slugs(self, claim_text: str) -> set[str]:
+        if self.root is None or not claim_text:
+            return set()
+        if claim_text not in self._slugs:
+            if self._corpus is None:
+                self._corpus = list(trace_claim.read_vault(self.root))
+            res = trace_claim.trace(
+                self.root, claim_text, corpus=self._corpus, verbatim_only=True)
+            self._slugs[claim_text] = {r["slug"] for r in res["results"]}
+        return self._slugs[claim_text]
+
+
 def attribute_claim(
-    pages: dict, vault_root: Path | None, page_slug: str, claim_line_no: int, claim_text: str
+    pages: dict, vault_root: Path | None, page_slug: str, claim_line_no: int, claim_text: str,
+    tracer: VaultTracer | None = None,
 ) -> dict:
     """Pin a claim to its source slug(s). Returns {sources: set, provenance: str}.
 
@@ -141,12 +166,10 @@ def attribute_claim(
     if inline:
         return {"sources": {inline}, "provenance": "inline-attribution"}
 
-    if vault_root is not None and vault_root.is_dir() and claim_text:
-        res = trace_claim.trace(vault_root, claim_text)
-        if res["match_type"] == "verbatim":
-            matched = {r["slug"] for r in res["results"]}
-            pinned = (matched & page_sources) or matched
-            return {"sources": pinned, "provenance": "verbatim"}
+    matched = (tracer or VaultTracer(vault_root)).verbatim_slugs(claim_text)
+    if matched:
+        pinned = (matched & page_sources) or matched
+        return {"sources": pinned, "provenance": "verbatim"}
 
     if len(page_sources) == 1:
         return {"sources": set(page_sources), "provenance": "single-source-page"}
@@ -155,7 +178,8 @@ def attribute_claim(
 
 
 def dependents_of_source(
-    pages: dict, vault_root: Path | None, source_slug: str
+    pages: dict, vault_root: Path | None, source_slug: str,
+    tracer: VaultTracer | None = None,
 ) -> list[dict]:
     """Pages whose `sources:` includes `source_slug` — the evidence-chain.
 
@@ -163,6 +187,7 @@ def dependents_of_source(
     that pin to `source_slug` (via `attribute_claim`), and count the unanchored
     `*[AMBIGUOUS]*` claims that may also rest on it (the anchoring nudge).
     """
+    tracer = tracer or VaultTracer(vault_root)
     out: list[dict] = []
     for slug, info in sorted(pages.items()):
         # Source summary pages are the raw-citation transit layer — they *are*
@@ -177,7 +202,7 @@ def dependents_of_source(
         anchored = []
         anchored_ids = set()
         for cid, line_no, claim_text in iter_anchored_claims(body):
-            attr = attribute_claim(pages, vault_root, slug, line_no, claim_text)
+            attr = attribute_claim(pages, vault_root, slug, line_no, claim_text, tracer)
             if source_slug in attr["sources"]:
                 anchored.append({"claim_id": cid, "line": line_no})
                 anchored_ids.add(cid)
@@ -225,6 +250,7 @@ def cascade(pages: dict, vault_root: Path | None) -> list[dict]:
     at-risk claims appear — the opt-in anchor set keeps this a sparse, low-noise
     queue (like `needs_verification`), not a whole-wiki report.
     """
+    tracer = VaultTracer(vault_root)
     rows: list[dict] = []
     for slug, info in pages.items():
         body = info["body"]
@@ -234,11 +260,11 @@ def cascade(pages: dict, vault_root: Path | None) -> list[dict]:
             reasons = at_risk_reasons(info, claim_line)
             if not reasons:
                 continue
-            attr = attribute_claim(pages, vault_root, slug, line_no, claim_text)
+            attr = attribute_claim(pages, vault_root, slug, line_no, claim_text, tracer)
             srcs = sorted(attr["sources"])
             blast = []
             for s in srcs:
-                deps = dependents_of_source(pages, vault_root, s)
+                deps = dependents_of_source(pages, vault_root, s, tracer)
                 # Drop the claim's own anchor from its own blast radius — it is
                 # the seed, not a dependent — but keep sibling claims/pages.
                 blast.append({"source": s, "dependents": deps})
