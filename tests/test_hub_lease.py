@@ -18,6 +18,8 @@ byte-identical across the dev/tests ↔ wiki-forge/tests mirror.
 Run:  python run_tests.py   (from the tests dir; or run this file directly)
 """
 
+from __future__ import annotations
+
 import os
 import sys
 import tempfile

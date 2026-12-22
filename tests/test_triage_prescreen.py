@@ -14,6 +14,8 @@ tags in frontmatter, raw-title filenames. Two regressions pinned here:
 Run:  python run_tests.py   (from the tests dir; or run this file directly)
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import sys

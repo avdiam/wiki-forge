@@ -22,7 +22,7 @@ no longer Read it whole. When a hub approaches that size, decompose it by
    The bulk relocates; what stays on the hub is a one-paragraph digest of *why
    the cluster mattered to this concept* plus the pointer. **Every claim must
    live on a destination page before it leaves the hub.** If a claim has no
-   clean home, leave it on the hub; never drop it (Karhade rule).
+   clean home, leave it on the hub; never drop it.
 4. **Reduce the hub to its conceptual spine** (definition, the core framing,
    the load-bearing empirical anchors, and the digests) so it reads as the
    map, with the territory on the spawned/destination pages.

@@ -1,0 +1,57 @@
+# Changelog
+
+Notable changes to wiki-forge, newest first. Versions follow
+[Semantic Versioning](https://semver.org); before 1.0, minor versions may
+include breaking changes. Patch releases are grouped under their minor version.
+
+## Unreleased
+
+Working toward 1.0.0.
+
+## 0.28 (December 2026)
+
+- Promotional-text patterns for the source pre-screen come from the wiki's
+  domain profile instead of being hard-coded.
+- The marketplace is now named `wiki-forge`: install with
+  `claude plugin install wiki-forge@wiki-forge`.
+- README, `llms.txt` and the plugin listing rewritten for public use.
+- Lint reports a page as `stale` only when its linked content changed, and
+  `stale_source` only for sources that can be polled.
+- `check_source_freshness.py --rebaseline` accepts a reviewed upstream change
+  as the new baseline.
+- 0.28.7: fixes for Python 3.9 (profile writing in `/wiki-init`, source-drift
+  marking, batch capture), a leak-guard test, and a CI workflow for Linux,
+  Windows and macOS.
+
+## 0.26–0.27 (December 2026)
+
+- `/wiki-init` asks for the wiki's domain, base profile, trusted hosts, people
+  category and writing preferences. `--reconfigure` changes them later.
+- Schema templates per profile, and domain-neutral example text.
+
+## 0.23–0.25 (December 2026)
+
+- Queries and surveys read large pages by section instead of in full.
+- `/wiki-summarize` caps how many pages it reads for hub topics.
+- `/wiki-crystallize` plans merges more accurately and detects duplicates.
+
+## 0.20–0.22 (December 2026)
+
+- Per-wiki domain profiles (`domain_config.py`).
+- A retrieval evaluation harness; search indexes page bodies and weights titles.
+
+## 0.18–0.19 (November–December 2026)
+
+- Ingest reads only the relevant sections of large pages it edits.
+- `/wiki-query` templates (`gaps`, `debate`, `insight`) and table output.
+
+## 0.10–0.17 (November 2026)
+
+- **Breaking (0.10.0):** removed the clipper integration and the
+  `--dual-claude` option.
+- Smaller writing schema, and subagents that start with less context.
+- Helper scripts for ingest, commits, telemetry and closing operations.
+
+## 0.5–0.9 (May–June 2026)
+
+- Source tags at capture, the scale audit, `/wiki-corroborate` and `/wiki-ask`.

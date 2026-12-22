@@ -391,7 +391,7 @@ def cmd_retrieve(args: argparse.Namespace) -> int:
     raw = sys.stdin.read() if args.topic_stdin else (args.topic or "")
     nodes, outbound, inbound = build_graph(args.wiki_root)
     slug = _resolve_slug(raw, nodes)
-    if slug not in nodes:  # "Agent Memory Systems" -> agent-memory-systems
+    if slug not in nodes:  # "Vector Search Engines" -> vector-search-engines
         import re
         kebab = re.sub(r"[^a-z0-9]+", "-", slug.lower()).strip("-")
         slug = kebab if kebab in nodes else slug

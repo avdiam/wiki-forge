@@ -6,6 +6,8 @@ person category, lint_wiki's staleness thresholds).
 Run:  python run_tests.py   (from the tests dir; or run this file directly)
 """
 
+from __future__ import annotations
+
 import contextlib
 import io
 import json

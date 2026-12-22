@@ -68,7 +68,7 @@ introductory line. Then ask:
 
 ```text
 Approve this rewrite? Reply `approve` to ship it, `reject` to abort,
-or describe edits ("keep the Karhade quote", "drop the new section X",
+or describe edits ("keep the opening quote", "drop the new section X",
 "replace the Cluster map with Y").
 ```
 

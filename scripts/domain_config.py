@@ -165,7 +165,9 @@ def resolve(wiki_root: Path | None = None, *, discover: bool = True) -> dict:
 def _write(wiki_root: Path, cfg: dict) -> None:
     p = config_path(wiki_root)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    # open(), not write_text(newline=...): that keyword needs Python 3.10.
+    with p.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
 
 
 def _layer(cfg: dict, which: str, key: str) -> list:

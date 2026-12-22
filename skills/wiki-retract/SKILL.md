@@ -19,7 +19,7 @@ Expect one of:
 
 - A source page path: `/wiki-retract pages/sources/2026-04-03-foo.md`
 - A source slug: `/wiki-retract 2026-04-03-foo`
-- An author name: `/wiki-retract author joe-njenga` (applies to ALL sources by that author)
+- An author name: `/wiki-retract author jane-doe` (applies to ALL sources by that author)
 - A vault file path: `/wiki-retract vault/Web Articles/2026-04-03-foo.md` (resolves to matching source page)
 
 If ambiguous, ask the user to clarify which source(s) to retract.

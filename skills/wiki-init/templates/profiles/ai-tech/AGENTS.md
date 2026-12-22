@@ -185,7 +185,7 @@ never in a user's `CLAUDE.md`: page-writing agents run without it.
 
 - **Language:** English, US spelling (`summarize`, `behavior`).
 - **Tone:** neutral and encyclopedic. Attribute opinions to their source
-  ("Hightower argues…"), never adopt them in the wiki's own voice.
+  ("Smith argues…"), never adopt them in the wiki's own voice.
 - **No first person.** Pages never say "I" or "we".
 - **Terse:** lead with the claim; no filler, no throat-clearing intros, no
   closing recaps.

@@ -13,6 +13,8 @@ A missing file is itself an issue (the trio is load-bearing). Soft-warning only.
 Run:  python run_tests.py   (from the tests dir; or run this file directly)
 """
 
+from __future__ import annotations
+
 import sys
 import tempfile
 import unittest

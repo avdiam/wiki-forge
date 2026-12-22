@@ -250,9 +250,12 @@ def edit_source_page_for_drift(source_page: Path) -> bool:
                "this page from the new vault file.\n")
     if "Source drift detected" in body:
         # Idempotent re-mark: callout already present, just inject the frontmatter field.
-        source_page.write_text(new_fm + "\n\n" + body, encoding="utf-8", newline="\n")
+        new_text = new_fm + "\n\n" + body
     else:
-        source_page.write_text(new_fm + "\n\n" + callout + "\n" + body, encoding="utf-8", newline="\n")
+        new_text = new_fm + "\n\n" + callout + "\n" + body
+    # open(), not write_text(newline=...): that keyword needs Python 3.10.
+    with source_page.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(new_text)
     return True
 
 

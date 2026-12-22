@@ -17,7 +17,8 @@
 # installed by this file or the deps hook.
 #
 # Pins reflect versions validated on the reference machine 2026-05-14. Bump
-# opportunistically when a script touches the dependency. Python 3.9+.
+# opportunistically when a script touches the dependency. These pins need
+# Python 3.11+; on 3.9/3.10 the install fails soft and search stays BM25-only.
 
 numpy==2.4.4
 onnxruntime==1.24.4

@@ -1,0 +1,40 @@
+name: tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.9", "3.x"]
+        include:
+          - os: macos-latest
+            python: "3.x"
+          # setup-python has no 3.9 build for Apple Silicon.
+          - os: macos-15-intel
+            python: "3.9"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      # Some tests commit in throwaway repos.
+      - name: Set a git identity
+        run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.com"
+      # The suite is stdlib-only: nothing to install.
+      - name: Run the test suite
+        run: python tests/run_tests.py

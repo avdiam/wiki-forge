@@ -1,10 +1,10 @@
 """Unit tests for `check_manifest` — plugin-manifest ↔ on-disk inventory drift.
 
 Pins the regression guard filed session 114 after the manifest was found
-advertising "twelve skills" against 17 on disk. Two clauses in
-`.claude-plugin/plugin.json`'s `description` — "Ships <word> skills (…)" and
-"<word> subagents (…)" — are each asserted against the real `skills/` and
-`agents/` trees, in either direction, plus a count-word ↔ list-length check.
+advertising "twelve skills" against 17 on disk. The "<word> skills" and
+"<word> subagents" counts in the plugin.json and marketplace.json descriptions
+are asserted against the real `skills/` and `agents/` trees; when a clause also
+lists names, the names are checked in either direction.
 
 Most cases run against tmp fixtures; the final case runs the check against the
 LIVE wiki-forge tree and asserts it's clean — that's the actual guard the next
@@ -156,6 +156,28 @@ class CheckManifestTests(unittest.TestCase):
         desc = "Ships a bunch of capabilities and four subagents (ingestor, librarian, linter, curator)."
         root = _forge(desc, _SKILLS, _SUBAGENTS)
         self.assertIn("unparseable_skills", _kinds(cm.check_manifest(root)))
+
+    def test_count_only_clean(self):
+        root = _forge("Works anywhere. Eighteen skills, four subagents.", _SKILLS, _SUBAGENTS)
+        self.assertEqual(cm.check_manifest(root), [])
+
+    def test_count_only_mismatch(self):
+        root = _forge("Works anywhere. Seventeen skills, five subagents.", _SKILLS, _SUBAGENTS)
+        self.assertEqual(_kinds(cm.check_manifest(root)),
+                         ["skills_disk_mismatch", "subagents_disk_mismatch"])
+
+    def test_prose_before_count_ignored(self):
+        root = _forge("Runs skills for you. Eighteen skills, four subagents.", _SKILLS, _SUBAGENTS)
+        self.assertEqual(cm.check_manifest(root), [])
+
+    def test_marketplace_description_checked(self):
+        root = _forge("Eighteen skills, four subagents.", _SKILLS, _SUBAGENTS)
+        (root / ".claude-plugin" / "marketplace.json").write_text(
+            json.dumps({"plugins": [{"description": "Twelve skills, four subagents."}]}),
+            encoding="utf-8")
+        issues = cm.check_manifest(root)
+        self.assertEqual(_kinds(issues), ["skills_disk_mismatch"])
+        self.assertIn("marketplace.json", issues[0]["detail"])
 
     def test_missing_manifest(self):
         root = Path(tempfile.mkdtemp())  # no .claude-plugin/plugin.json

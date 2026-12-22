@@ -442,7 +442,7 @@ def check_drifted_sources(pages: dict) -> list[str]:
     user a review queue: re-capture (see `compose_drift_queue.py`), or
     investigate whether the drift is material.
 
-    Phase-2 mitigation for [[llm-wiki-failure-modes]] #8 (dynamic-data
+    Phase-2 mitigation for failure mode #8 (dynamic-data
     mismatch). `check_stale_source` flags age; this flags actual drift.
     """
     return sorted(
@@ -516,7 +516,7 @@ def check_stale_source(pages: dict, wiki_root: Path, days: int = STALE_SOURCE_DA
     captured more than `days` ago, with an upstream URL the poller can fetch
     (not paywalled), and no real poll within `days`. Paywalled and URL-less
     sources are never pollable, so age alone would flag them forever (s160:
-    272 of 315 age-only flags). Addresses [[llm-wiki-failure-modes]] #8
+    272 of 315 age-only flags). Addresses failure mode #8
     (dynamic-data mismatch); `drifted_sources` reports what the polls find.
     """
     from check_source_freshness import is_paywalled, read_url_from_vault, resolve_vault_path

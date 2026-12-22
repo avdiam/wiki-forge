@@ -43,6 +43,8 @@ Exit codes:
   2 — usage error (missing/unreadable input file)
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import sys

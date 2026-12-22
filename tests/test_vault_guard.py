@@ -17,6 +17,8 @@ dev/tests ↔ wiki-forge/tests mirror without failing in the plugin copy.
 Run:  python run_tests.py   (from the tests dir; or run this file directly)
 """
 
+from __future__ import annotations
+
 import sys
 import tempfile
 import unittest

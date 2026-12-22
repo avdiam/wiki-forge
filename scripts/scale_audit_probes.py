@@ -617,8 +617,8 @@ def check_triggers(probes: dict, pages: dict[str, Path], thresholds: dict | None
     })
 
     # 5: top concept hub exceeds Read-limit word-count proxy.
-    # Generalized from the 2026-05-08 audit's specific finding on
-    # `agent-harness`. The structural concern is universal: a high-traffic
+    # Generalized from one hub page in the 2026-05-08 audit. The
+    # structural concern is universal: a high-traffic
     # concept page that has grown past the Read limit can no longer be
     # routinely opened mid-ingest, which forces structural decomposition.
     hub_words_threshold = t["top_concept_hub_words"]

@@ -305,7 +305,7 @@ The schema lives in `AGENTS.md`, with `CLAUDE.md` as a one-line pointer to it:
 ## Requirements
 
 **Core (zero external deps):**
-- Python 3.9+
+- Python 3.9+ (semantic search needs 3.11+; on older versions search stays keyword-only)
 - Git (recommended — agents commit after every operation)
 
 **Semantic search (optional):** the packages (numpy, onnxruntime, tokenizers,

@@ -123,10 +123,10 @@ def check_author_watchlist(author: str | None, vault_root: Path) -> dict | None:
     author_lower = str(author).lower().strip()
     # Try exact slug match and common variations
     for slug, entry in watchlist.items():
-        # Match against slug (e.g., "joe-njenga")
+        # Match against slug (e.g., "jane-doe")
         if slug in author_lower.replace(" ", "-").replace(".", "-"):
             return {"slug": slug, **entry}
-        # Match against name parts (e.g., "njenga" in "Joe Njenga")
+        # Match against name parts (e.g., "doe" in "Jane Doe")
         slug_parts = slug.split("-")
         author_parts = re.split(r"[\s,.()\-]+", author_lower)
         if len(set(slug_parts) & set(author_parts)) >= max(1, len(slug_parts) - 1):

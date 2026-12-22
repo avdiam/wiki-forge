@@ -244,7 +244,7 @@ curator's Mode B contract lives in that file.
    detection signal; the user is the decision authority.
 3. **The continuity contract is hard** — Pass 1 carries written
    justifications for every drop. Mode B exists specifically to prevent
-   silent information loss like the Karhade pull-quote incident.
+   silent information loss like a pull quote vanishing unnoticed.
 4. **Single-responsibility curator** — the wiki-curator owns all narrative
    work on overview.md. The ingestor never touches overview anymore.
    Mechanical bookkeeping lives in the script. Three roles, no overlap.

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Assert the plugin manifest's advertised inventory matches what ships on disk.
 
-`wiki-forge/.claude-plugin/plugin.json`'s `description` hand-maintains a count +
-name list of the skills and subagents the plugin ships:
+The `description` in `.claude-plugin/plugin.json`, and the plugin's entry in
+`.claude-plugin/marketplace.json`, hand-maintain a count of the skills and
+subagents the plugin ships, optionally with the names in parentheses:
 
-    Ships seventeen skills (capture, ingest, …, init) and four subagents
-    (ingestor, librarian, linter, curator), plus …
+    … Eighteen skills, four subagents. …
+    Ships four subagents (ingestor, librarian, linter, curator), plus …
 
 Nothing checked that prose against the actual `wiki-forge/skills/*/` and
 `wiki-forge/agents/*.md` trees, so it silently drifted five skills out of date
@@ -13,10 +14,10 @@ Nothing checked that prose against the actual `wiki-forge/skills/*/` and
 silent-inventory-drift class as the dev/reports dashboards, but mechanically
 checkable. This script closes that gap.
 
-For each of the two clauses it asserts, in either direction:
-  1. the count word ("seventeen") equals the parenthesized list length, AND
-  2. the parenthesized name set equals the on-disk set.
-(Count-vs-disk falls out transitively when both hold.)
+For each of the two clauses it asserts:
+  - count only: the count word equals the number on disk;
+  - with a name list: the count word equals the list length, AND the name set
+    equals the on-disk set, in either direction.
 
 Disk names are compared with the uniform `wiki-` prefix stripped, since the
 directories are `wiki-capture`, `wiki-init`, … while the manifest lists the bare
@@ -73,19 +74,26 @@ def word_to_int(word: str) -> int | None:
 # ---------- manifest parsing ----------
 
 _CLAUSE_RE = {
-    "skills": re.compile(r"\b([A-Za-z-]+)\s+skills\s*\(([^)]*)\)", re.I),
-    "subagents": re.compile(r"\b([A-Za-z-]+)\s+subagents\s*\(([^)]*)\)", re.I),
+    "skills": re.compile(r"\b([A-Za-z-]+)\s+skills\b(?:\s*\(([^)]*)\))?", re.I),
+    "subagents": re.compile(r"\b([A-Za-z-]+)\s+subagents\b(?:\s*\(([^)]*)\))?", re.I),
 }
 
 
-def _parse_clause(description: str, kind: str) -> tuple[str, list[str]] | None:
-    """Return (count_word, names) for a 'Ships <word> <kind> (a, b, …)' clause."""
-    m = _CLAUSE_RE[kind].search(description)
-    if not m:
-        return None
-    count_word = m.group(1)
-    names = [n.strip().lower() for n in m.group(2).split(",") if n.strip()]
-    return count_word, names
+def _parse_clause(description: str, kind: str) -> tuple[str, list[str] | None] | None:
+    """Return (count_word, names) for a '<word> <kind>[ (a, b, …)]' clause.
+
+    `names` is None for a count-only clause. A clause with a name list wins;
+    otherwise the first one that starts with a number word, so ordinary prose
+    ("runs skills") is not mistaken for a count.
+    """
+    matches = list(_CLAUSE_RE[kind].finditer(description))
+    for m in matches:
+        if m.group(2) is not None:
+            return m.group(1), [n.strip().lower() for n in m.group(2).split(",") if n.strip()]
+    for m in matches:
+        if word_to_int(m.group(1)) is not None:
+            return m.group(1), None
+    return None
 
 
 # ---------- on-disk inventory ----------
@@ -139,16 +147,36 @@ def check_manifest(forge_root: Path | None = None) -> list[dict]:
     except (json.JSONDecodeError, OSError) as exc:
         return [{"kind": "unparseable_manifest", "detail": str(exc)}]
 
+    issues = _check_description(description, root)
+
+    # The marketplace listing repeats the description; hold it to the same counts.
+    market_path = root / ".claude-plugin" / "marketplace.json"
+    if market_path.is_file():
+        try:
+            plugins = json.loads(market_path.read_text(encoding="utf-8")).get("plugins", [])
+        except (json.JSONDecodeError, OSError) as exc:
+            return issues + [{"kind": "unparseable_marketplace", "detail": str(exc)}]
+        for plugin in plugins:
+            for issue in _check_description(plugin.get("description", ""), root):
+                issues.append({**issue, "detail": f"marketplace.json: {issue['detail']}"})
+    return issues
+
+
+def _check_description(description: str, root: Path) -> list[dict]:
     issues: list[dict] = []
     for kind, on_disk in (("skills", disk_skills(root)), ("subagents", disk_subagents(root))):
         parsed = _parse_clause(description, kind)
         if parsed is None:
-            issues.append({"kind": f"unparseable_{kind}", "detail": f"no '<word> {kind} (…)' clause in description"})
+            issues.append({"kind": f"unparseable_{kind}", "detail": f"no '<number word> {kind}' clause in description"})
             continue
         count_word, names = parsed
+        count = word_to_int(count_word)
+        if names is None:
+            if count != len(on_disk):
+                issues.append({"kind": f"{kind}_disk_mismatch", "detail": f"count word '{count_word}' ({count}) != {len(on_disk)} on disk"})
+            continue
         advertised = set(names)
 
-        count = word_to_int(count_word)
         if count is None:
             issues.append({"kind": f"bad_count_word_{kind}", "detail": f"count word '{count_word}' is not a recognized number"})
         elif count != len(names):

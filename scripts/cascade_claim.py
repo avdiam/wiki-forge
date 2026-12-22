@@ -4,7 +4,7 @@
 `/wiki` claim-provenance bundle, Slice A3 (Phase 2, work-stream 1). The
 inverted `trace_claim`: where A1/A2 answer *"where did this claim come from?"*,
 this answers *"if that source is refuted, what else rests on it?"* — closing
-[[llm-wiki-failure-modes]] #4 (update cascade) at claim granularity.
+the update-cascade failure mode at claim granularity.
 
 The cascade unit is the **evidence chain** — claims that share a source — NOT
 the wikilink graph. Session 107's S5 specimen is the load-bearing proof: the

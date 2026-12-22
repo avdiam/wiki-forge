@@ -54,9 +54,9 @@ For every pull-quote in the current overview, decide:
 > it* (a stronger frame from a higher-confidence source, an empirically
 > resolved debate, or an explicit user-deprecated theme). "Recency
 > preference" is NOT a justification. "The latest ingest doesn't quote
-> it" is NOT a justification. The Karhade `"compound, not evaporate"`
-> incident — silently dropped between ingests #25 and #89 with no
-> rationale — is exactly the failure mode this rule prevents.
+> it" is NOT a justification. A pull quote that
+> disappears between two rewrites with no rationale is exactly the
+> failure mode this rule prevents.
 
 ### Draft the proposed rewrite
 
@@ -169,7 +169,7 @@ and dispatch you again with `mode: full-resume`.
      `proposed_overview` to `<wiki>/overview.md` verbatim.
    - **Reject** (`reject`, `no`, `abort`, `cancel`) → do nothing; delete
      checkpoint; return done with status `cancelled`.
-   - **Edit instructions** (free-form: "drop section X", "keep the Karhade
+   - **Edit instructions** (free-form: "drop section X", "keep the opening
      quote", "replace the Cluster map section with Y", "approve everything
      except section Z") → apply the user's instructions surgically to
      `proposed_overview`, then write.

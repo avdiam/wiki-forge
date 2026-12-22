@@ -56,7 +56,7 @@ TOPIC_EOF
 ```
 
 The topic resolves if it is a slug, a `[[slug]]`, a `slug.md`, or a title
-that kebab-cases to a slug ("Agent Memory Systems" → `agent-memory-systems`).
+that kebab-cases to a slug ("Vector Search Engines" → `vector-search-engines`).
 
 The fourth field on the SHAPE_A line is the anchor's inbound-link count — pass
 this to the librarian via the prompt for the **Structural footprint** section
