@@ -29,6 +29,10 @@ from pathlib import Path
 from constants import PAGE_TYPES
 from frontmatter import parse_frontmatter
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
 
 TYPE_HEADINGS = {
     "sources": "Sources",
