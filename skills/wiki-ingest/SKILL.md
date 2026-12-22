@@ -476,6 +476,11 @@ fired), surface that prominently and offer next steps: re-run the
 takeaway pass with the new contradictions in scope, or escalate as
 paradigm-shifting material that warrants discussion.
 
+If the HALT is a structural-gate failure, list the issues and the folder with
+the page copies, and let the user choose: resume the agent to copy the pages
+back, fix them and commit; have it commit as is (`--allow-structural`); or
+drop the ingest.
+
 ## Rules
 
 - **The agent is invoked exclusively through this skill.** Capture chains here, not to the agent. Do not dispatch the agent from any other context.

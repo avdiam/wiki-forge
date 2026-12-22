@@ -4,11 +4,15 @@ Builds a throwaway git repo (project root with `vault/` + `wiki/`) and pins:
 created/updated are derived from git, not typed; only the listed paths (plus
 index outputs and the raw source) land in the commit, so an unrelated staged
 change stays out; the log entry carries the real hash; bad input commits
-nothing.
+nothing. The structural gate judges only what the commit would add, and its
+rollback restores the listed pages without touching anything else.
 
 Run:  python run_tests.py   (from the tests dir; or run this file directly)
 """
 
+import contextlib
+import io
+import re
 import shutil
 import subprocess
 import sys
@@ -79,7 +83,113 @@ class IngestCommitTests(unittest.TestCase):
 
     def run_commit(self, *extra):
         return ingest_commit.main([str(self.wiki), "--source", "vault/Clippings/2026-11-16-src.md",
-                                   "--title", "Test Source", "--no-lint", *extra])
+                                   "--title", "Test Source", "--no-lint", "--allow-structural", *extra])
+
+    # ---- structural gate
+
+    def gated(self, *extra):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = ingest_commit.main([str(self.wiki), "--source", "vault/Clippings/2026-11-16-src.md",
+                                     "--title", "Test Source", "--no-lint", *extra])
+        return rc, out.getvalue()
+
+    def _append(self, path, text):
+        path.write_text(path.read_text(encoding="utf-8") + text, encoding="utf-8")
+
+    def _linked_pair(self):
+        """A new source page and the existing concept, linking each other: structurally clean."""
+        src = self._page("sources", "2026-11-16-src", "Src")
+        old = self.wiki / "pages" / "concepts" / "old-concept.md"
+        self._append(src, "\n[[old-concept]]\n")
+        self._append(old, "\n[[2026-11-16-src]]\n")
+        return src, old
+
+    PAIR = ("--paths", "pages/sources/2026-11-16-src.md", "pages/concepts/old-concept.md")
+
+    def test_gate_passes_clean_ingest(self):
+        self._linked_pair()
+        rc, out = self.gated(*self.PAIR)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Structural gate: ok", out)
+
+    def test_gate_blocks_new_broken_link_then_commits_after_fix(self):
+        src, _ = self._linked_pair()
+        before = git(self.root, "rev-parse", "HEAD")
+        self._append(src, "\n[[Old Concept]] and [[nobody]]\n")
+        rc, out = self.gated(*self.PAIR)
+        self.assertEqual(rc, 4)
+        self.assertIn("write [[old-concept|Old Concept]]", out)
+        self.assertIn("nobody. Fix: write the name as plain text", out)
+        self.assertEqual(git(self.root, "rev-parse", "HEAD"), before)
+        self.assertTrue(src.is_file())  # no rollback unless asked
+        self.assertFalse((self.wiki / "pages" / "indexes").exists())  # stopped before the index
+        src.write_text(src.read_text(encoding="utf-8").replace("[[Old Concept]] and [[nobody]]", "plain"),
+                       encoding="utf-8")
+        self.assertEqual(self.gated(*self.PAIR, "--rollback")[0], 0)
+
+    def test_gate_ignores_existing_issues_and_unlisted_pages(self):
+        self._page("concepts", "legacy", "Legacy")  # an orphan with a broken link, already committed
+        self._append(self.wiki / "pages" / "concepts" / "legacy.md", "\n[[gone]]\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "legacy")
+        draft = self._page("concepts", "user-draft", "Draft")  # the user's own uncommitted page
+        self._append(draft, "\n[[also-gone]]\n")
+        self._linked_pair()
+        rc, out = self.gated(*self.PAIR)
+        self.assertEqual(rc, 0, out)
+
+    def test_gate_compares_items_not_counts(self):
+        old = self.wiki / "pages" / "concepts" / "old-concept.md"
+        self._append(old, "\n[[gone]]\n")
+        git(self.root, "commit", "-qam", "one broken link")
+        self._linked_pair()
+        old.write_text(old.read_text(encoding="utf-8").replace("[[gone]]", "[[other]]"), encoding="utf-8")
+        rc, out = self.gated(*self.PAIR)
+        self.assertEqual(rc, 4)
+        self.assertIn("-> other.", out)
+
+    def test_gate_catches_page_left_out_of_paths(self):
+        src, _ = self._linked_pair()
+        self._page("concepts", "forgotten", "Forgotten")
+        self._append(src, "\n[[forgotten]]\n")
+        rc, out = self.gated(*self.PAIR)
+        self.assertEqual(rc, 4)
+        self.assertIn("add pages/concepts/forgotten.md to --paths", out)
+
+    def test_gate_blocks_new_orphan_but_not_a_lone_source_page(self):
+        self._linked_pair()
+        self._page("concepts", "lonely", "Lonely")
+        rc, out = self.gated(*self.PAIR, "pages/concepts/lonely.md")
+        self.assertEqual(rc, 4)
+        self.assertIn("orphans: pages/concepts/lonely.md", out)
+        self.assertEqual(self.gated("--paths", "pages/concepts/lonely.md")[0], 0)
+
+    def test_rollback_restores_only_listed_pages_and_keeps_copies(self):
+        src, old = self._linked_pair()
+        original = git(self.root, "show", "HEAD:wiki/pages/concepts/old-concept.md")
+        self._append(src, "\n[[nobody]]\n")
+        written = old.read_text(encoding="utf-8")
+        draft = self._page("concepts", "user-draft", "Draft")
+        (self.root / "unrelated.txt").write_text("b\n", encoding="utf-8")
+        rc, out = self.gated(*self.PAIR, "--rollback")
+        self.assertEqual(rc, 4)
+        self.assertFalse(src.exists())
+        self.assertEqual(old.read_text(encoding="utf-8"), original)
+        self.assertTrue(draft.is_file())
+        self.assertIn("pages/concepts/user-draft.md", out)
+        self.assertEqual((self.root / "unrelated.txt").read_text(encoding="utf-8"), "b\n")
+        self.assertTrue(self.src.is_file())  # the raw source is never rolled back
+        saved = Path(re.search(r"Copies of the 2 listed pages: (.+)", out).group(1).strip())
+        self.addCleanup(shutil.rmtree, saved, True)
+        self.assertEqual((saved / "pages/concepts/old-concept.md").read_text(encoding="utf-8"), written)
+        self.assertIn("[[nobody]]", (saved / "pages/sources/2026-11-16-src.md").read_text(encoding="utf-8"))
+
+    def test_hints_resolve_the_link_shapes_seen_in_past_ingests(self):
+        disk = {"ido-levi": {"path": "pages/entities/ido-levi.md"}, "context7": {"path": "pages/entities/context7.md"}}
+        for target, want in [("Ido Levi", "write [[ido-levi|Ido Levi]]"), ("context7.md", "write [[context7]]"),
+                             ("pages/entities/context7", "write [[context7]]"), ("context7\\", "write [[context7]]")]:
+            self.assertEqual(ingest_commit.fix_hint("broken_links", ("p", target), [], disk), want)
 
     def test_derives_lists_and_commits_only_listed_paths(self):
         self._page("sources", "2026-11-16-src", "Src")

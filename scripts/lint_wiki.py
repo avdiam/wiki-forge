@@ -1127,6 +1127,25 @@ def build_report(wiki_root: Path, vault_dir: Path | None = None, pages: dict | N
     }
 
 
+def structural_issues(pages: dict, vault_dir: Path) -> dict[str, set]:
+    """Structural problems as hashable items, for `ingest_commit.py`'s pre-commit gate.
+
+    Items, not counts: fixing one broken link while adding another leaves the
+    count unchanged. Left out on purpose: `stale` / `stale_source` (they move by
+    design and with the calendar) and `index_drift` (the index is regenerated
+    from the pages, so page edits can't fix it).
+    """
+    return {
+        "broken_links": {(i["page"], i["target"]) for i in check_broken_links(pages)},
+        "orphans": {(pages[s]["path"],) for s in check_orphans(pages)},
+        "claim_id_issues": {(i["page"], i["claim_id"], i["reason"]) for i in check_claim_ids(pages)},
+        "asymmetric_contradictions": {(i["page"], i["missing_inverse"])
+                                      for i in check_asymmetric_contradictions(pages)},
+        "invalid_typed_links": {(i["page"], i["field"], i["target"]) for i in check_invalid_typed_links(pages)},
+        "broken_sources": {(i["page"], i["missing_source"]) for i in check_broken_sources(vault_dir, pages)},
+    }
+
+
 def render_human(report: dict) -> str:
     lines = [
         f"Wiki lint — {report['wiki_root']}",

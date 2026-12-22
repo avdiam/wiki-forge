@@ -8,6 +8,13 @@ include breaking changes. Patch releases are grouped under their minor version.
 
 Working toward 1.0.0.
 
+## 0.29 (December 2026)
+
+- An ingest that would add a broken link, orphan, duplicate or malformed claim
+  ID, one-way contradiction, unresolved typed link or missing source file is no
+  longer committed. The ingestor gets one fix pass; if the problem remains, its
+  pages are restored and copies are kept in a temp folder.
+
 ## 0.28 (December 2026)
 
 - Promotional-text patterns for the source pre-screen come from the wiki's

@@ -282,7 +282,7 @@ Pure stdlib Python (except search deps). Shipped in the plugin's `scripts/` dire
 | `run_eval.py` | Retrieval eval: replays `.eval/benchmark.jsonl` (labeled questions) through `hybrid_search.py`, scores recall@5 / MRR, appends `.meta/eval_log.jsonl`, flags a ≥ 10-point drop; chained from `/wiki-lint` |
 | `ingest_source.py` | Source pre-processing: title extraction, word count, merge detection |
 | `ingest_preflight.py` | All `/wiki-ingest` pre-flight checks in one call: exclusion rule, filename normalization, brief, hash dedup, pre-screen, secret scan, model pick, triage lookup |
-| `ingest_commit.py` | The ingestor's write-phase close in one call: index regen, explicit-path commit with Created/Updated derived from git, log entry, verify/contradiction telemetry backfills, mechanical lint |
+| `ingest_commit.py` | The ingestor's write-phase close in one call: structural gate (an ingest that adds broken links, orphans or one-way contradictions is not committed; `--rollback` restores the pages), index regen, explicit-path commit with Created/Updated derived from git, log entry, verify/contradiction telemetry backfills, mechanical lint |
 | `fm_edit.py` | Line-preserving frontmatter edits across pages: add source, touch, confidence, tags/aliases, symmetric `contradicts:` edges, verify-clearing |
 | `page_outline.py` | Line ranges and sizes of the frontmatter and H2 sections of pages ≥ 20K chars, so `/wiki-ingest`, the ingestor and the librarian read only the sections they need |
 | `query_template_signals.py` | Ranked signal brief for `/wiki-query --template gaps` (heavily linked thin pages, thin categories, weak past queries) and `--template debate` (typed `contradicts:` pairs, contradiction-callout pages) |
