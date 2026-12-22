@@ -10,9 +10,16 @@ Created/Updated lists become one call (script audit #8, s142).
         --title "Source title" --paths pages/sources/2026-04-15-foo.md pages/concepts/bar.md \
         [--contradictions N] [--verify-decision slug=Y|P|N ...] \
         [--contradiction-outcome "slug-a|slug-b=a_wins|b_wins|both_stand|defer" ...] \
-        [--trailer "Co-Authored-By: ..."] [--no-lint]
+        [--trailer "Co-Authored-By: ..."] [--rollback | --allow-structural] [--no-lint]
 
 What it does, in order:
+0. Structural gate: compares the wiki at HEAD with HEAD + `--paths` (exactly
+   what the commit would contain) and stops with exit 4 if the ingest adds a
+   broken link, orphan, claim-ID issue, one-way contradiction, unresolved typed
+   link or missing source file. Issues that were already there, and the user's
+   own uncommitted pages, never count against the ingest. With `--rollback` a
+   failed gate also restores the listed pages to HEAD (new ones are removed),
+   after copying them to a temp folder. `--allow-structural` skips the gate.
 1. Regenerates the split indexes (`update_index.py`).
 2. Classifies each `--paths` entry as created (untracked) or updated (tracked)
    *before* staging, so the lists are derived, never typed.
@@ -32,15 +39,22 @@ Output: a short header (`Commit:`, `Created:`, `Updated:`, per-step status),
 then the lint summary. Exit codes: 0 = all done; 1 = nothing committed (bad
 input, index or git failure; the working tree is as the agent left it);
 3 = committed, but a post-commit step (log, backfill, lint) failed — the
-header names it.
+header names it; 4 = nothing committed, the structural gate failed (each new
+issue is listed with its fix; with `--rollback`, the pages are back at HEAD).
 """
 
 from __future__ import annotations
 
 import argparse
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+import lint_wiki
+from frontmatter import parse_frontmatter
 
 SCRIPTS = Path(__file__).resolve().parent
 INDEX_OUTPUTS = ["pages/indexes", ".meta/categories-index.json", ".meta/index_stats.json"]
@@ -117,6 +131,92 @@ def source_abspath(wiki: Path, source: str) -> Path:
     return src.resolve()
 
 
+# ---- structural gate
+
+def head_text(wiki: Path, path: str) -> str | None:
+    """The page as committed at HEAD, or None if HEAD doesn't have it."""
+    r = run(["git", "-C", str(wiki), "show", f"HEAD:./{path}"])
+    return r.stdout if r.returncode == 0 else None
+
+
+def with_head_versions(wiki: Path, pages: dict, paths: list) -> dict:
+    """Copy of `pages` with each of `paths` put back to its HEAD version (dropped if HEAD lacks it)."""
+    out = dict(pages)
+    for path in paths:
+        slug = Path(path).stem
+        if out.get(slug, {}).get("path") == path:
+            del out[slug]
+        text = head_text(wiki, path)
+        if text is not None:
+            out[slug] = {"path": path, "type": Path(path).parent.name,
+                         "frontmatter": parse_frontmatter(text), "body": text}
+    return out
+
+
+def unlisted_dirty(wiki: Path, paths: list) -> list:
+    """Uncommitted pages (edited, deleted or new) that are not part of this ingest's `paths`."""
+    dirty = git(wiki, "diff", "--name-only", "--no-renames", "--relative", "-z", "HEAD", "--", "pages").split("\0")
+    dirty += git(wiki, "ls-files", "--others", "--exclude-standard", "-z", "--", "pages").split("\0")
+    page_dirs = {f"pages/{t}" for t in lint_wiki.PAGE_TYPES}
+    return [p for p in dirty if p.endswith(".md") and p not in paths and Path(p).parent.as_posix() in page_dirs]
+
+
+def structural_regressions(wiki: Path, paths: list) -> tuple[dict, dict]:
+    """(new issues by check, working-tree pages): what committing `paths` would add to HEAD."""
+    disk = lint_wiki.collect_pages(wiki)
+    after = with_head_versions(wiki, disk, unlisted_dirty(wiki, paths))
+    before = with_head_versions(wiki, after, paths)
+    vault = lint_wiki._find_vault_dir(wiki)
+    old, new = (lint_wiki.structural_issues(p, vault) for p in (before, after))
+    found = {k: sorted(new[k] - old[k]) for k in new if new[k] - old[k]}
+    if len(paths) == 1:  # a lone source page: no other page in the approved plan could link it
+        found.pop("orphans", None)
+    return found, disk
+
+
+def fix_hint(check: str, item: tuple, paths: list, disk: dict) -> str:
+    if check in ("broken_links", "invalid_typed_links"):
+        target = item[-1]
+        name = target.strip("\\ ").replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".md")
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        if target in disk:
+            return f"add {disk[target]['path']} to --paths (it exists but is not in this commit)"
+        if slug in disk:
+            return f"write [[{slug}]]" if check != "broken_links" or name == slug else f"write [[{slug}|{name}]]"
+        return "write the name as plain text" if check == "broken_links" else "remove the entry"
+    if check == "orphans":
+        return "link it from a page in this ingest"
+    if check == "asymmetric_contradictions":
+        other = disk.get(item[1], {}).get("path")
+        if other and other not in paths:
+            return f"run fm_edit.py --contradicts if needed, and add {other} to --paths"
+        return "run fm_edit.py --contradicts (it writes both sides)"
+    if check == "claim_id_issues":
+        return "make the anchor unique on its page, lowercase letters, digits and hyphens only"
+    return "correct the sources: path"
+
+
+def rollback(wiki: Path, paths: list) -> None:
+    """Copy `paths` to a temp folder, then restore them to HEAD (pages HEAD lacks are removed)."""
+    saved = Path(tempfile.mkdtemp(prefix="wiki-ingest-rollback-"))
+    for p in paths:
+        (saved / p).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(wiki / p, saved / p)
+    print(f"Copies of the {len(paths)} listed pages: {saved}")
+    in_head = [p for p in paths if head_text(wiki, p) is not None]
+    if in_head:
+        git(wiki, "restore", "--source=HEAD", "--staged", "--worktree", "--", *in_head)
+    new = [p for p in paths if p not in in_head]
+    if new:
+        git(wiki, "rm", "--cached", "--quiet", "--force", "--ignore-unmatch", "--", *new)
+        for p in new:
+            (wiki / p).unlink()
+    print(f"Rolled back: {len(in_head)} pages restored to HEAD, {len(new)} new pages removed")
+    rest = unlisted_dirty(wiki, paths)
+    if rest:
+        print(f"Other uncommitted pages, left as they are: {', '.join(rest)}")
+
+
 def slugs(paths: list) -> str:
     return ", ".join(Path(p).stem for p in paths)
 
@@ -132,6 +232,11 @@ def main(argv: list) -> int:
     ap.add_argument("--verify-decision", action="append", default=[], metavar="SLUG=Y|P|N")
     ap.add_argument("--contradiction-outcome", action="append", default=[], metavar="A|B=OUTCOME")
     ap.add_argument("--trailer", action="append", default=[], help="Commit trailer line, e.g. Co-Authored-By")
+    gate = ap.add_mutually_exclusive_group()
+    gate.add_argument("--rollback", action="store_true",
+                      help="If the structural gate fails, restore the listed pages to HEAD (copies are kept)")
+    gate.add_argument("--allow-structural", action="store_true",
+                      help="Commit without the structural gate (only when the user accepted the issues)")
     ap.add_argument("--no-lint", action="store_true", help="Skip the mechanical lint (tests, dry runs)")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
@@ -150,6 +255,22 @@ def main(argv: list) -> int:
         contra = [("|".join(sorted(s.strip() for s in k.split("|"))), v)  # log pair_keys are sorted
                   for k, v in parse_pairs(a.contradiction_outcome, CONTRA_OUTCOMES, "--contradiction-outcome")]
         src = source_abspath(wiki, a.source)
+
+        has_head = run(["git", "-C", str(wiki), "rev-parse", "--verify", "--quiet", "HEAD"]).returncode == 0
+        if a.allow_structural or not has_head:
+            gate_status = "skipped (--allow-structural)" if a.allow_structural else "skipped (no commit to compare with)"
+        else:
+            found, disk = structural_regressions(wiki, paths)
+            if found:
+                print("ingest_commit: STRUCTURAL GATE FAILED — this ingest adds:")
+                for check, items in found.items():
+                    for item in items:
+                        print(f"- {check}: {' -> '.join(item)}. Fix: {fix_hint(check, item, paths, disk)}")
+                if a.rollback:
+                    rollback(wiki, paths)
+                print("Nothing committed.")
+                return 4
+            gate_status = "ok"
 
         r = script("update_index.py", str(wiki))
         if r.returncode != 0:
@@ -179,7 +300,7 @@ def main(argv: list) -> int:
         return 1
 
     # ---- post-commit: log, backfills, lint (failures reported, never undo the commit)
-    status = []
+    status = [f"Structural gate: {gate_status}"]
     failed = False
     r = script("append_log.py", "ingest", "--title", a.title,
                "--created", ",".join(Path(p).stem for p in created),

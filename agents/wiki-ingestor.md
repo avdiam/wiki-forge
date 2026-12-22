@@ -297,7 +297,8 @@ python "${CLAUDE_PLUGIN_ROOT}/scripts/ingest_commit.py" <wiki> --source "<vault_
 ```
 
 `<vault_source>` is the project-relative path the ingest consumed, e.g.
-`vault/Web Articles/2026-04-15-foo.md`. The script, in order: regenerates
+`vault/Web Articles/2026-04-15-foo.md`. The script, in order: runs the
+structural gate (below); regenerates
 the split indexes; derives Created/Updated from git (untracked = created);
 stages exactly `--paths` + the index outputs + the raw source and commits
 only those paths (`ingest: <title>` with the Created/Updated lines; the
@@ -315,6 +316,25 @@ the reference file you followed there:
 `--contradiction-outcome "<slug-a>|<slug-b>=<a_wins|b_wins|both_stand|defer>"`.
 They run post-commit on purpose: a late-contradiction rollback never
 reaches this step, so no phantom stamps.
+
+**Structural gate (exit 4 = nothing committed).** The script refuses to
+commit an ingest that adds a broken link, orphan, claim-ID issue, one-way
+contradiction, unresolved typed link or missing source file. It lists each
+new issue with its fix; problems that were already in the wiki don't count.
+Make **one** fix pass over the listed issues, add any page it says is missing
+to `--paths`, and run the same command again with `--rollback` added. If that
+run is clean it commits as usual. If it isn't, it puts every listed page back
+to HEAD and keeps copies in a temp folder: stop there and return the HALT
+report below. Use `--allow-structural` only when the coordinator tells you to.
+
+```text
+HALT: structural gate failed twice.
+New issues:
+- <each issue line the script printed>
+What I tried: <one line per fix>
+Rolled back. Copies: <folder>. Other uncommitted pages: <list or none>
+No commit, no log entry.
+```
 
 **Output:** `Commit: <hash>`, `Created:`, `Updated:`, one status line per
 post-commit step, then the lint summary (one JSON line, ~6 KB). Exit 1 =
