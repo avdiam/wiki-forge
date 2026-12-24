@@ -228,12 +228,12 @@ waits for your approval first.
 | `/wiki-capture` | Save a URL, file or paste to `vault/` as markdown | — |
 | `/wiki-triage` | Pre-screen the vault backlog, propose ingest batches | — |
 | `/wiki-ingest` | Compile a vault source into wiki pages | `wiki-ingestor` (Opus) |
-| `/wiki-query` | Answer from compiled knowledge, with citations | `wiki-librarian` (Sonnet) on large wikis |
+| `/wiki-query` | Answer from compiled knowledge, with citations; offers to crystallize a saved answer that adds new facts | `wiki-librarian` (Sonnet) on large wikis |
 | `/wiki-ask` | Route a plain-English question to the right read skill | — |
 | `/wiki-summarize` | Five-section topic-coverage report | `wiki-librarian` |
 | `/wiki-graph` | Path / neighbor / subgraph queries over wikilinks | — (script) |
 | `/wiki-trace` | Trace a claim to the exact source passage | — (script) |
-| `/wiki-crystallize` | Merge a saved answer's facts back into concept pages | — |
+| `/wiki-crystallize` | Merge a saved answer's facts back into concept and entity pages, or propose a new page | — |
 | `/wiki-corroborate` | Find primary sources for pages flagged `verify` | — |
 | `/wiki-resolve-contradictions` | Find adjudicating sources for contradicting pages | — |
 | `/wiki-lint` | Three-pass health check | `wiki-linter` (Opus) |

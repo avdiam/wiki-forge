@@ -13,6 +13,7 @@ the separate telemetry commit, and (ingest) the triage checkbox tick.
     close_operation.py summarize --wiki W --query Q --search-mode M --agent-id ID [...]   < result.txt
     close_operation.py graph     --wiki W --query "neighbors X" --pages-consulted a,b --duration-ms N
     close_operation.py ask       --wiki W --query Q --routed-to T --duration-ms N
+    close_operation.py crystallize --wiki W --synthesis S --trigger T --action A [counts] [--commit-hash H]
 
 stdin: every Agent tool result (or completion notification) for the
 operation, verbatim: the agent's report AND its `<usage>` block(s). The
@@ -52,6 +53,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import append_crystallize_log as crystallize_log  # noqa: E402
+from _log_writer import append_jsonl  # noqa: E402
 from frontmatter import parse_frontmatter  # noqa: E402
 from parse_agent_usage import enrich, parse_usage_text  # noqa: E402
 
@@ -420,6 +423,15 @@ def close_ask(a, wiki: Path, text: str, warnings: list) -> dict:
     return {"op": "ask", "row": ok, "telemetry_commit": tcommit}
 
 
+def close_crystallize(a, wiki: Path, text: str, warnings: list) -> dict:
+    error = crystallize_log.row_error(a)
+    if error:
+        raise RuntimeError(error)
+    append_jsonl(wiki / ".meta" / "crystallize_log.jsonl", crystallize_log.build_row(a))
+    tcommit = commit_paths(wiki, [".meta/crystallize_log.jsonl"], "crystallize: telemetry")
+    return {"op": "crystallize", "row": True, "telemetry_commit": tcommit, "action": a.action}
+
+
 def _usage_summary(usage: dict) -> dict:
     keys = ("input_tokens", "cache_creation_input_tokens", "output_tokens", "tool_uses", "duration_ms")
     out = {k: usage.get(k) for k in keys if usage.get(k) is not None}
@@ -494,11 +506,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--routed-to", required=True, choices=["query", "graph", "summarize", "trace"])
     sp.add_argument("--routing-clarifications", type=int, default=0)
     sp.add_argument("--duration-ms", type=int, required=True)
+
+    sp = sub.add_parser("crystallize", help="/wiki-crystallize decision -> crystallize_log row + telemetry commit")
+    common(sp, agent=False)
+    crystallize_log.add_row_args(sp)
     return p
 
 
 HANDLERS = {"ingest": close_ingest, "lint": close_lint, "overview": close_overview,
-            "query": close_query, "summarize": close_query, "graph": close_query, "ask": close_ask}
+            "query": close_query, "summarize": close_query, "graph": close_query, "ask": close_ask,
+            "crystallize": close_crystallize}
 
 
 def main(argv: list, stdin_text: str | None = None) -> int:
@@ -507,7 +524,7 @@ def main(argv: list, stdin_text: str | None = None) -> int:
     if not (wiki / "CLAUDE.md").is_file():
         print(json.dumps({"op": a.op, "error": f"{wiki} is not a wiki root (no CLAUDE.md)"}))
         return 2
-    text = stdin_text if stdin_text is not None else read_stdin(a.op not in ("ask", "graph"))
+    text = stdin_text if stdin_text is not None else read_stdin(a.op not in ("ask", "graph", "crystallize"))
     warnings: list = []
     try:
         out = HANDLERS[a.op](a, wiki, text, warnings)

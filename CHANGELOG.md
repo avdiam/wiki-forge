@@ -8,6 +8,17 @@ include breaking changes. Patch releases are grouped under their minor version.
 
 Working toward 1.0.0.
 
+## 0.30 (December 2026)
+
+- After saving an answer that holds at least two facts missing from the concept,
+  entity and comparison pages, `/wiki-query` offers to crystallize it. The check
+  uses no model call. `--crystallize` skips the offer.
+- `/wiki-crystallize` can propose a new page for a fact with no home, if a source
+  has more than three sentences on the subject. Each new page is approved
+  separately.
+- Every crystallize decision, including a declined offer, is recorded in
+  `.meta/crystallize_log.jsonl`.
+
 ## 0.29 (December 2026)
 
 - An ingest that would add a broken link, orphan, duplicate or malformed claim
