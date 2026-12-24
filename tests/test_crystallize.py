@@ -1,4 +1,4 @@
-"""Unit tests for `crystallize` — standalone-fact extraction merge planner (v1).
+"""Unit tests for `crystallize` — merge-or-create planner and novelty score.
 
 Pins the load-bearing contract:
 - PROVENANCE is trace-determined: a verbatim vault hit ⇒ EXTRACTED (untagged) +
@@ -13,7 +13,10 @@ Pins the load-bearing contract:
 - DEDUP: a fact already stated on the home page ⇒ `already_present`, never merged.
 - CLAIM-ID uniqueness: a minted `{#claim-id}` never collides with the target
   page's existing anchors, nor with another fact merged to the same page this run.
-- MERGE-ONLY routing: a fact with no/unknown home ⇒ `unhomed`, never a merge.
+- ROUTING: a fact with no/unknown home ⇒ `unhomed`, unless its `new_page` clears
+  the schema's new-page bar ⇒ `create`.
+- NOVELTY: counts INFERRED claims and source-attested quotes no home page holds;
+  snapshot syntheses never prompt.
 
 Run:  python run_tests.py   (from the tests dir; or run this file directly)
 """
@@ -374,6 +377,118 @@ class BuildPlanTests(unittest.TestCase):
             vault, pages = _wiki_with_vault(tmp)
             with self.assertRaises(KeyError):
                 cz.build_plan([], pages, vault, "no-such-syn")
+
+
+NEW_PAGE = {"slug": "log-rollup", "title": "Log Rollup", "type": "concept"}
+
+
+class NewPageTests(unittest.TestCase):
+    def _plan(self, mentions, facts):
+        with tempfile.TemporaryDirectory() as tmp:
+            vault, pages = _wiki_with_vault(tmp)
+            body = " ".join(f"Log rollup step {i} reads the weekly journal." for i in range(mentions))
+            (vault / "Web Articles" / "other.md").write_text(
+                f"---\ntitle: Log rollup. Log rollup.\n---\n\n{body}\n", encoding="utf-8")
+            return cz.build_plan(facts, pages, vault, "syn")
+
+    @staticmethod
+    def _fact(text="Rollups trade recall against cost in ways nobody measured.", **page):
+        return {"fact": text, "target": None, "sources": ["other"], "new_page": {**NEW_PAGE, **page}}
+
+    def test_create_above_the_bar(self):
+        plan = self._plan(4, [self._fact()])
+        row, page = plan["rows"][0], plan["new_pages"][0]
+        self.assertEqual((row["status"], row["target_path"]), ("create", "pages/concepts/log-rollup.md"))
+        self.assertIn("*[INFERRED]*", row["claim_line"])
+        self.assertIsNotNone(row["claim_id"])  # single-source page: the anchor is attributable
+        self.assertEqual(page["coverage"], {"vault/Web Articles/other.md": 4})
+        self.assertTrue(page["single_source"])
+        self.assertEqual(plan["summary"]["create"], 1)
+
+    def test_exactly_three_sentences_is_not_enough(self):
+        # The frontmatter title mentions don't count either.
+        plan = self._plan(3, [self._fact()])
+        self.assertEqual(plan["rows"][0]["status"], "unhomed")
+        self.assertIn("thin coverage: 3", plan["rows"][0]["note"])
+        self.assertEqual(plan["new_pages"], [])
+
+    def test_no_sources_means_no_page(self):
+        fact = self._fact()
+        del fact["sources"]
+        self.assertEqual(self._plan(9, [fact])["rows"][0]["status"], "unhomed")
+
+    def test_terms_count_but_an_entity_needs_its_own_name_quoted(self):
+        named = {"title": "Rollup Runner", "terms": ["log rollup"]}
+        self.assertEqual(self._plan(5, [self._fact(**named)])["rows"][0]["status"], "create")
+        row = self._plan(5, [self._fact(type="entity", **named)])["rows"][0]
+        self.assertEqual(row["status"], "unhomed")
+        self.assertIn("names the entity", row["note"])
+
+    def test_entity_gets_a_name_quote(self):
+        page = self._plan(4, [self._fact(type="entity")])["new_pages"][0]
+        self.assertEqual(page["path"], "pages/entities/log-rollup.md")
+        self.assertEqual(page["name_quote"], "Log rollup step 0 reads the weekly journal.")
+        self.assertEqual(page["name_quote_source"], "other")
+
+    def test_two_facts_share_one_page_with_distinct_anchors(self):
+        plan = self._plan(4, [self._fact(), self._fact("Rollups trade recall against cost again.")])
+        self.assertEqual((len(plan["new_pages"]), plan["new_pages"][0]["facts"]), (1, 2))
+        self.assertEqual(len({r["claim_id"] for r in plan["rows"]}), 2)
+
+    def test_existing_slug_becomes_a_merge(self):
+        plan = self._plan(9, [self._fact(slug="agent-harness")])
+        self.assertEqual(plan["rows"][0]["status"], "merge")
+        self.assertEqual(plan["new_pages"], [])
+
+    def test_bad_spec_is_unhomed(self):
+        for bad in ({"slug": "Not Kebab"}, {"title": ""}, {"type": "synthesis"}):
+            self.assertEqual(self._plan(9, [self._fact(**bad)])["rows"][0]["status"], "unhomed", bad)
+
+    def test_target_wins_over_new_page(self):
+        fact = dict(self._fact(), target="agent-harness")
+        self.assertEqual(self._plan(9, [fact])["rows"][0]["status"], "merge")
+
+
+class NoveltyTests(unittest.TestCase):
+    def _score(self, body, subtype=None, home=""):
+        with tempfile.TemporaryDirectory() as tmp:
+            vault, pages = _wiki_with_vault(tmp)
+            pages["syn"]["body"] = body
+            if subtype:
+                pages["syn"]["frontmatter"]["subtype"] = subtype
+            pages["agent-harness"]["body"] += home
+            return cz.novelty(pages, vault, "syn")
+
+    CLAIM = "- Worker caps matter more than model choice across surveyed harnesses."
+    QUOTE = 'It says "orchestrator caps concurrency at 16 workers" plainly.'
+
+    def test_counts_claims_and_attested_quotes(self):
+        r = self._score(f"## Answer\n\n{self.CLAIM} *[INFERRED]*\n\n{self.QUOTE}\n")
+        self.assertEqual((r["score"], r["prompt"]), (2, True))
+        self.assertEqual(r["novel_inferred"][0]["claim"], self.CLAIM[2:])
+        self.assertEqual(r["novel_quotes"], ["orchestrator caps concurrency at 16 workers"])
+
+    def test_one_is_below_the_threshold(self):
+        r = self._score(f"{self.CLAIM} *[INFERRED]*\n")
+        self.assertEqual((r["score"], r["prompt"]), (1, False))
+
+    def test_content_already_on_a_home_page_is_not_novel(self):
+        home = f"\n{self.CLAIM}\n\nThe orchestrator caps concurrency at 16 workers.\n"
+        self.assertEqual(self._score(f"{self.CLAIM} *[INFERRED]*\n\n{self.QUOTE}\n", home=home)["score"], 0)
+
+    def test_quote_missing_from_the_sources_is_not_counted(self):
+        self.assertEqual(self._score('A "phrase the author made up entirely" here.\n')["score"], 0)
+
+    def test_sections_about_the_page_are_skipped(self):
+        body = f"## Confidence\n\n### Detail\n\n{self.CLAIM} *[INFERRED]*\n\n## Answer\n\nText.\n"
+        self.assertEqual(self._score(body)["score"], 0)
+
+    def test_snapshots_never_prompt(self):
+        body = f"{self.CLAIM} *[INFERRED]*\n\n{self.QUOTE}\n"
+        for subtype in ("coverage-report", "gap-report"):
+            r = self._score(body, subtype=subtype)
+            self.assertEqual((r["score"], r["eligible"], r["prompt"]), (2, False, False))
+        self.assertTrue(self._score(body, subtype="debate")["prompt"])
 
 
 if __name__ == "__main__":

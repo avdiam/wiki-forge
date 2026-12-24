@@ -1,7 +1,7 @@
 ---
 name: wiki-query
 description: Answer a question using the wiki's compiled pages, with citations, and optionally save the synthesized answer as a permanent synthesis page. Runs search in the main session and conditionally dispatches to the wiki-librarian subagent for large wikis. Small wikis are handled inline. Use when the user runs /wiki-query, asks "what do we know about X", or poses any research question to the wiki.
-argument-hint: "<question> | --template gaps|debate|insight [topic] [--format table]"
+argument-hint: "<question> | --template gaps|debate|insight [topic] [--format table] [--crystallize]"
 ---
 
 # wiki-query (smart dispatcher)
@@ -19,14 +19,15 @@ Handles query answering with conditional dispatch. Runs page discovery
 
 Expect a natural-language question. If empty, ask what the user wants to know.
 
-**Templates and formats (s148).** Two optional flags; parse them off the input first:
+**Flags.** All optional; parse them off the input first:
 - `--template <name>` picks a fixed question form; the rest of the input is the topic.
   - `gaps`: wiki-wide, no topic.
   - `debate`: topic optional.
   - `insight`: topic required; if it's missing, ask for one.
 - `--format table` renders the answer as a cited table; it works with any question or template.
+- `--crystallize` goes on to `/wiki-crystallize` once the answer is filed (step 7), without asking first. The filing question (step 5) and the crystallize fact table still need the user's yes.
 
-The contract for both is in [`references/templates.md`](references/templates.md). Pass its absolute path to the librarian as `Template instructions:`, or follow it yourself on Path A. Retrieval changes only for `gaps` and `debate` (step 3a); `insight` and `--format` use the normal paths.
+The contract for templates and formats is in [`references/templates.md`](references/templates.md). Pass its absolute path to the librarian as `Template instructions:`, or follow it yourself on Path A. Retrieval changes only for `gaps` and `debate` (step 3a); `insight` and `--format` use the normal paths.
 
 ### 2. Locate the wiki
 
@@ -257,7 +258,35 @@ With `--template` or `--format`, add `--template <name>` / `--format table`.
 Telemetry is observational: report `warnings` briefly in the relay, but do
 NOT retry and do NOT fail the query.
 
-### 7. Relay
+### 7. Offer to crystallize (only when a page was filed)
+
+A filed answer can hold facts that no concept, entity or comparison page has yet.
+Skip this step if nothing was filed. Otherwise score the page (about a second, no
+model call):
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/crystallize.py" <wiki> <filed-slug> --novelty --json
+```
+
+- **`--crystallize` was passed:** relay the answer, then invoke `wiki-crystallize`
+  with the Skill tool: `<filed-slug> --trigger flag`, whatever the score. The one
+  exception is `eligible: false` (a gap or coverage snapshot): say it is a snapshot
+  and stop.
+- **`prompt: true`:** end the relay with one line and wait for the answer:
+  `<score> facts in this page aren't on your concept or entity pages yet, e.g. "<the clearest one>". Crystallize them?`
+  - Yes: invoke `wiki-crystallize` with `<filed-slug> --trigger prompt`.
+  - No, or the user moves on: record it, because declines are what tunes the threshold:
+    ```bash
+    python "${CLAUDE_PLUGIN_ROOT}/scripts/close_operation.py" crystallize --wiki <wiki> \
+      --synthesis <filed-slug> --trigger prompt --action declined \
+      --novelty-score <score> --novel-inferred <n> --novel-quotes <n>
+    ```
+- **`prompt: false`:** say nothing about it.
+
+If `--crystallize` was passed but the user chose not to file, say there is nothing to
+crystallize: it works on filed pages only.
+
+### 8. Relay
 
 Return the answer to the user. Include a footer:
 

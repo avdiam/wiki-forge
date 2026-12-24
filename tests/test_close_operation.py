@@ -300,6 +300,29 @@ class TestCloseOverviewQueryAsk(unittest.TestCase):
                          ("graph", None, ["agents", "rag"]))
         self.assertEqual(git(self.repo.root, "log", "-1", "--format=%s"), "graph: telemetry")
 
+    def test_crystallize_rows(self):
+        base = ["crystallize", "--wiki", str(self.repo.wiki), "--synthesis", "syn", "--novelty-score", "3"]
+        code, out = run_close(base + ["--trigger", "prompt", "--action", "declined"])
+        self.assertEqual(code, 0, out)
+        code, out = run_close(base + ["--trigger", "flag", "--action", "applied", "--merged", "2", "--created", "1",
+                                      "--pages-created", "new-page", "--commit-hash", "abc1234"])
+        self.assertEqual(code, 0, out)
+        declined, applied = rows(self.repo.wiki, "crystallize_log.jsonl")
+        self.assertEqual((declined["action"], declined["novelty_score"], declined["merged"], declined["commit_hash"]),
+                         ("declined", 3, None, None))
+        self.assertEqual((applied["trigger"], applied["created"], applied["pages_created"]), ("flag", 1, ["new-page"]))
+        self.assertEqual(git(self.repo.root, "log", "-1", "--format=%s"), "crystallize: telemetry")
+        self.assertEqual(git(self.repo.root, "status", "--porcelain"), "")
+
+    def test_crystallize_inconsistent_row_writes_nothing(self):
+        base = ["crystallize", "--wiki", str(self.repo.wiki), "--synthesis", "syn", "--trigger", "manual"]
+        for bad in (["--action", "applied"], ["--action", "declined", "--merged", "2"],
+                    ["--action", "applied", "--commit-hash", "abc", "--created", "1"]):
+            code, out = run_close(base + bad)
+            self.assertEqual(code, 2, bad)
+            self.assertIn("error", out)
+        self.assertEqual(rows(self.repo.wiki, "crystallize_log.jsonl"), [])
+
 
 class TestPreflight(unittest.TestCase):
     def setUp(self):

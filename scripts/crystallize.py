@@ -42,17 +42,31 @@ it from day one, except an INFERRED fact merged into a page that cites more than
 one source: there no quote can pin it, so `cascade_review` would flag the anchor
 `unattributable` (s153 defect 3). Those rows get no anchor (`claim_id: null`).
 
-Routing is **merge-only** (v1): a fact with no existing home is reported as
-`unhomed` for the user to decide later — v1 never auto-creates pages.
+Routing is **merge-or-create** (v2). A fact with no existing home may carry a
+`new_page` proposal; the planner lets it through as `create` only when it meets
+the schema's new-page bar (> 3 sentences about the subject in one of the fact's
+sources; for an entity, a verbatim quote naming it). Anything else is `unhomed`:
+reported, never created. The skill's gate shows each new page as its own row.
 
-Library first: `build_plan` is the API the skill calls. A minimal `main()` is
-provided for live verification / debugging only; it is not a user-facing surface.
+**Novelty** (`--novelty`, v2) decides whether `/wiki-query` offers to crystallize
+a page it just filed. It counts what the synthesis holds that no concept, entity
+or comparison page does: `*[INFERRED]*` claims below 0.75 content-word overlap
+with every line of those pages, plus quotes that are verbatim in the synthesis's
+own sources. No model call, no writes. Calibrated in s164 by replaying all 27
+filed syntheses at their filing commits: the three real v1 runs scored 5, 3 and 2.
 
-Usage (debug):
+Library first: `build_plan` and `novelty` are the API; `main()` is the thin CLI
+the skills call.
+
+Usage:
+    python crystallize.py <wiki-root> <synthesis-slug> --novelty [--vault DIR] [--json]
     python crystallize.py <wiki-root> <synthesis-slug> --facts-json FILE [--vault DIR] [--json]
     # FILE (or - for stdin) is a JSON list of
-    #   {"fact": "...", "target": "slug-or-null", "sources": ["source-slug", ...]}
+    #   {"fact": "...", "target": "slug-or-null", "sources": ["source-slug", ...],
+    #    "new_page": {"slug": "...", "title": "...", "type": "concept|entity",
+    #                 "terms": ["other name", ...]}}
     # `sources` is optional: the evidence for a fact that turns out INFERRED.
+    # `new_page` is optional and only read when `target` is null.
 """
 
 from __future__ import annotations
@@ -61,6 +75,7 @@ import argparse
 import json
 import re
 import sys
+from collections import defaultdict
 from pathlib import Path
 
 import trace_claim
@@ -101,6 +116,29 @@ _EVIDENCE_MIN_SCORE = 0.5
 # Trace every vault hit, not just the first 5, so the ∩-synthesis-sources step
 # sees all of them.
 _TRACE_ALL = 10_000
+
+# Page types that can hold a crystallized fact.
+HOME_TYPES = ("concepts", "entities", "comparisons")
+NEW_PAGE_DIRS = {"concept": "concepts", "entity": "entities"}
+# Schema new-page bar: MORE than this many sentences about the subject in one source.
+_NEW_PAGE_SENTENCES = 3
+_SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
+
+# Novelty score at which /wiki-query offers to crystallize.
+NOVELTY_PROMPT_MIN = 2
+# An INFERRED claim is already on the wiki when one line of a home page holds this
+# share of its content words.
+_NOVEL_OVERLAP = 0.75
+_MIN_CLAIM_WORDS = 5
+# Snapshots that re-runs overwrite: never prompted for (a manual run is still fine).
+SNAPSHOT_SUBTYPES = frozenset({"coverage-report", "gap-report"})
+_INFERRED_RE = re.compile(r"\*\[INFERRED\]\*")
+_WIKILINK_RE = re.compile(r"\[\[[^\]]+\]\]")
+_HEADING_RE = re.compile(r"^(#+)\s*(.*)")
+# Synthesis sections about the page itself, not its subject.
+_META_SECTION_RE = re.compile(
+    r"^(sources consulted|confidence|question|structural footprint|coverage gaps)\b", re.I)
 
 
 def source_slugs(frontmatter: dict) -> set[str]:
@@ -294,14 +332,160 @@ def make_quote_line(quote: str, source_slug: str) -> str:
     return f'  > "{quote}" — [[{source_slug}]]'
 
 
+def strip_frontmatter(text: str) -> str:
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end != -1:
+            return text[end + 4:]
+    return text
+
+
+def read_source(path: str, vault_root: Path | None) -> str:
+    """Body of a `vault/…` source, or "" when it can't be read."""
+    if vault_root is None or not path.startswith("vault/"):
+        return ""
+    try:
+        text = (vault_root / path[len("vault/"):]).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return strip_frontmatter(text)
+
+
+def _synthesis_lines(body: str):
+    """Content lines of a synthesis body, minus the sections about the page itself."""
+    skip_level = 0
+    for line in strip_frontmatter(body).splitlines():
+        m = _HEADING_RE.match(line)
+        if m:
+            level = len(m.group(1))
+            if skip_level and level > skip_level:
+                continue
+            skip_level = level if _META_SECTION_RE.match(m.group(2).strip()) else 0
+            continue
+        line = line.strip()
+        if line and not skip_level:
+            yield line
+
+
+def novelty(pages: dict, vault_root: Path | None, synthesis_slug: str) -> dict:
+    """Score how much a filed synthesis holds that its possible home pages don't.
+
+    Returns `{synthesis_slug, subtype, eligible, score, threshold, prompt,
+    novel_inferred: [{claim, overlap}], novel_quotes: [str]}`. `prompt` is the
+    decision: eligible (not a snapshot subtype) and score >= NOVELTY_PROMPT_MIN.
+    """
+    if synthesis_slug not in pages:
+        raise KeyError(f"synthesis page not found in wiki: {synthesis_slug}")
+    syn = pages[synthesis_slug]
+    lines = list(_synthesis_lines(syn["body"]))
+    homes = [p["body"] for p in pages.values() if p["type"] in HOME_TYPES]
+
+    claims: list[str] = []
+    for line in lines:
+        for piece in _INFERRED_RE.split(line)[:-1]:
+            claim = _SENTENCE_SPLIT.split(piece.strip())[-1]
+            claim = re.sub(r"^(?:[-*+]|\d+\.)\s+", "", claim)
+            if claim not in claims:
+                claims.append(claim)
+    index: dict = defaultdict(list)
+    if claims:
+        n = 0
+        for body in homes:
+            for home_line in body.splitlines():
+                for word in trace_claim.content_words(home_line):
+                    index[word].append(n)
+                n += 1
+    inferred: list[dict] = []
+    for claim in claims:
+        words = trace_claim.content_words(_WIKILINK_RE.sub("", claim))
+        if len(words) < _MIN_CLAIM_WORDS:
+            continue
+        hits: dict = defaultdict(int)
+        for word in words:
+            for i in index.get(word, ()):
+                hits[i] += 1
+        overlap = max(hits.values(), default=0) / len(words)
+        if overlap < _NOVEL_OVERLAP:
+            inferred.append({"claim": claim, "overlap": round(overlap, 2)})
+
+    quotes: list[str] = []
+    spans = {trace_claim.normalize(s): s for line in lines for s in quoted_spans(line)}
+    if spans:
+        sources = [trace_claim.normalize(read_source(p, vault_root))
+                   for p in source_paths(syn["frontmatter"])]
+        attested = {k: s for k, s in spans.items() if any(k in src for src in sources)}
+        if attested:
+            home_norm = [trace_claim.normalize(b) for b in homes]
+            quotes = [s for k, s in attested.items() if not any(k in b for b in home_norm)]
+
+    subtype = syn["frontmatter"].get("subtype") or None
+    eligible = subtype not in SNAPSHOT_SUBTYPES
+    score = len(inferred) + len(quotes)
+    return {
+        "synthesis_slug": synthesis_slug,
+        "subtype": subtype,
+        "eligible": eligible,
+        "score": score,
+        "threshold": NOVELTY_PROMPT_MIN,
+        "prompt": eligible and score >= NOVELTY_PROMPT_MIN,
+        "novel_inferred": inferred,
+        "novel_quotes": quotes,
+    }
+
+
+def check_new_page(spec: dict, sources: list[str], vault_root: Path | None) -> dict:
+    """Test a proposed page against the schema's new-page bar.
+
+    `coverage` counts, per source, the sentences that name the subject (title or
+    one of `terms`); the best source must have more than `_NEW_PAGE_SENTENCES`. An
+    entity also needs a sentence with its title in it (`name_quote`), because new
+    entity pages must carry one verbatim. Whether that coverage is *unique* and the
+    page is worth having stays with the model and the user.
+
+    Returns `{ok, reason?, coverage, name_quote?, name_quote_source?}`.
+    """
+    slug, title, kind = (str(spec.get(k) or "").strip() for k in ("slug", "title", "type"))
+    if not _SLUG_RE.fullmatch(slug) or not title or kind not in NEW_PAGE_DIRS:
+        return {"ok": False, "coverage": {},
+                "reason": "new_page needs a kebab-case slug, a title and type concept|entity"}
+    extra = spec.get("terms") or []
+    names = [title] + [t for t in extra if isinstance(t, str) and t.strip()]
+    patterns = [re.compile(r"(?<!\w)" + re.escape(trace_claim.normalize(n)) + r"(?!\w)") for n in names]
+    coverage: dict = {}
+    quote = quote_source = None
+    for path in sources:
+        count = 0
+        for _line, para in trace_claim.iter_paragraphs(read_source(path, vault_root)):
+            for sentence in _SENTENCE_SPLIT.split(" ".join(para.split())):
+                norm = trace_claim.normalize(sentence)
+                if any(p.search(norm) for p in patterns):
+                    count += 1
+                    if (quote is None and patterns[0].search(norm)
+                            and not sentence.startswith(("#", "|", "!"))
+                            and len(trace_claim.content_words(sentence)) >= _MIN_QUOTE_WORDS):
+                        quote, quote_source = sentence.lstrip("->* "), Path(path).stem
+        coverage[path] = count
+    out: dict = {"ok": True, "coverage": coverage}
+    if quote:
+        out.update(name_quote=quote, name_quote_source=quote_source)
+    best = max(coverage.values(), default=0)
+    if best <= _NEW_PAGE_SENTENCES:
+        out.update(ok=False, reason=f"thin coverage: {best} sentence(s) about it in its best "
+                                    f"source, more than {_NEW_PAGE_SENTENCES} needed")
+    elif kind == "entity" and not quote:
+        out.update(ok=False, reason="no verbatim sentence names the entity")
+    return out
+
+
 def build_plan(
     facts: list[dict], pages: dict, vault_root: Path | None, synthesis_slug: str
 ) -> dict:
     """Mechanize a crystallization merge plan from the model's extracted facts.
 
-    `facts` is `[{"fact": str, "target": slug-or-None, "sources"?: [path-or-slug]}, …]`
-    (the model's lift + route; `sources` is the optional per-fact evidence for a
-    fact that turns out INFERRED). Returns a plan dict whose `rows` carry per-fact
+    `facts` is `[{"fact": str, "target": slug-or-None, "sources"?: [path-or-slug],
+    "new_page"?: {slug, title, type, terms?}}, …]` (the model's lift + route;
+    `sources` is the optional per-fact evidence for a fact that turns out INFERRED,
+    `new_page` a proposal for a fact with no home). Returns a plan dict whose `rows` carry per-fact
     merge instructions and a `summary` of status counts, ready for the skill's
     HITL fan-out gate.
 
@@ -309,8 +493,11 @@ def build_plan(
       - `merge`           — new fact with a home; carries tag, sources, claim_id
                             (null = no anchor), claim_line, and quote_line for a
                             `quoted` fact.
+      - `create`          — no home, and its `new_page` clears the new-page bar; same
+                            fields as `merge`. `new_pages` lists each page once.
       - `already_present` — the home page already states it (dedup); skipped.
-      - `unhomed`         — no existing home (merge-only ⇒ reported, never created).
+      - `unhomed`         — no home and no page that clears the bar; reported only
+                            (`note` says why a proposed page was refused).
     """
     if synthesis_slug not in pages:
         raise KeyError(f"synthesis page not found in wiki: {synthesis_slug}")
@@ -321,6 +508,7 @@ def build_plan(
     # Each target's `sources:` after every merge this run lands: decides which
     # INFERRED merges may carry an anchor (pass 2).
     final_sources: dict[str, set[str]] = {}
+    proposed: dict[str, dict] = {}  # new-page slug → its first spec
     for entry in facts:
         fact = (entry.get("fact") or "").strip()
         target = entry.get("target") or None
@@ -331,23 +519,50 @@ def build_plan(
             row["note"] = "empty fact text"
             rows.append(row)
             continue
-        if not target or target not in pages:
+        spec = entry.get("new_page")
+        spec = spec if not target and isinstance(spec, dict) else None
+        if spec and spec.get("slug") in pages:
+            # The "new" page exists after all: an ordinary merge.
+            target, spec = spec["slug"], None
+            row["target_slug"] = target
+            row["note"] = "proposed page already exists; merging"
+        if spec is None and (not target or target not in pages):
             row["status"] = "unhomed"
             rows.append(row)
             continue
-
-        target_info = pages[target]
-        row["target_path"] = target_info["path"]
-        if is_present(fact, target_info["body"]):
-            row["status"] = "already_present"
-            rows.append(row)
-            continue
+        if spec is None:
+            target_info = pages[target]
+            row["target_path"] = target_info["path"]
+            if is_present(fact, target_info["body"]):
+                row["status"] = "already_present"
+                rows.append(row)
+                continue
+            existing_src = set(source_paths(target_info["frontmatter"]))
+        else:
+            existing_src = set()
 
         attr = attribute_fact(fact, vault_root, syn_fm, entry.get("sources"))
-        existing_src = set(source_paths(target_info["frontmatter"]))
+        if spec is not None:
+            check = check_new_page(spec, attr["sources"], vault_root)
+            if not check["ok"]:
+                row.update(status="unhomed", note=check["reason"], coverage=check["coverage"])
+                rows.append(row)
+                continue
+            target = spec["slug"].strip()
+            first = proposed.setdefault(target, {
+                "slug": target, "title": spec["title"].strip(), "type": spec["type"].strip(),
+                "path": f"pages/{NEW_PAGE_DIRS[spec['type'].strip()]}/{target}.md",
+                "coverage": {}, "facts": 0})
+            first["coverage"].update(check["coverage"])
+            first["facts"] += 1
+            for key in ("name_quote", "name_quote_source"):
+                if key in check:
+                    first.setdefault(key, check[key])
+            row["target_slug"] = target
+            row["target_path"] = first["path"]
         row.update(
             {
-                "status": "merge",
+                "status": "merge" if spec is None else "create",
                 "tag": attr["tag"],
                 "provenance": attr["provenance"],
                 "source_basis": attr["source_basis"],
@@ -371,7 +586,7 @@ def build_plan(
     # collide with each other.
     taken: dict[str, set[str]] = {}
     for row in rows:
-        if row["status"] != "merge":
+        if row["status"] not in ("merge", "create"):
             continue
         target = row["target_slug"]
         if row["tag"] == _INFERRED_TAG and len(final_sources[target]) > 1:
@@ -382,14 +597,20 @@ def build_plan(
             )
         else:
             page_taken = taken.setdefault(
-                target, set(CLAIM_ID_RE.findall(pages[target]["body"]))
+                target, set(CLAIM_ID_RE.findall(pages[target]["body"] if target in pages else ""))
             )
             row["claim_id"] = slugify_claim(row["fact"], page_taken)
             page_taken.add(row["claim_id"])
         row["claim_line"] = make_claim_line(row["fact"], row["tag"], row["claim_id"])
 
+    for slug, page in proposed.items():
+        page["sources"] = sorted(final_sources[slug])
+        # Schema: a one-source page needs verify: true / confidence <= 0.6.
+        page["single_source"] = len(page["sources"]) == 1
+
     summary = {
         "merge": sum(1 for r in rows if r["status"] == "merge"),
+        "create": sum(1 for r in rows if r["status"] == "create"),
         "already_present": sum(1 for r in rows if r["status"] == "already_present"),
         "unhomed": sum(1 for r in rows if r["status"] == "unhomed"),
         "total": len(rows),
@@ -398,11 +619,12 @@ def build_plan(
         "synthesis_slug": synthesis_slug,
         "synthesis_path": syn_info["path"],
         "rows": rows,
+        "new_pages": list(proposed.values()),
         "summary": summary,
     }
 
 
-# ---------- debug CLI (not a user-facing surface) ----------
+# ---------- CLI ----------
 def _read_facts(spec: str) -> list[dict]:
     raw = sys.stdin.read() if spec == "-" else Path(spec).read_text(encoding="utf-8")
     data = json.loads(raw)
@@ -412,10 +634,13 @@ def _read_facts(spec: str) -> list[dict]:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="Crystallization merge planner (debug).")
+    parser = argparse.ArgumentParser(description="Crystallization merge planner and novelty score.")
     parser.add_argument("wiki_root", type=Path)
     parser.add_argument("synthesis_slug")
-    parser.add_argument("--facts-json", required=True, help="JSON file of [{fact,target}], or - for stdin")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--facts-json", help="JSON file of [{fact,target}], or - for stdin")
+    mode.add_argument("--novelty", action="store_true",
+                      help="Score what the synthesis holds that no concept/entity/comparison page does")
     parser.add_argument("--vault", type=Path, default=None)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
@@ -428,15 +653,34 @@ def main(argv: list[str]) -> int:
     if not vault_root.is_dir():
         vault_root = None
 
-    try:
-        facts = _read_facts(args.facts_json)
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
-        print(f"error: cannot read facts JSON: {exc}", file=sys.stderr)
-        return 2
+    facts = []
+    if not args.novelty:
+        try:
+            facts = _read_facts(args.facts_json)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(f"error: cannot read facts JSON: {exc}", file=sys.stderr)
+            return 2
 
-    import lint_wiki  # lazy — only the debug CLI needs collect_pages
+    import lint_wiki  # lazy — only the CLI needs collect_pages
 
     pages = lint_wiki.collect_pages(wiki_root)
+    if args.novelty:
+        try:
+            result = novelty(pages, vault_root, args.synthesis_slug)
+        except KeyError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+        print(f"Novelty {result['score']} (prompt at {result['threshold']}): "
+              f"{'offer to crystallize' if result['prompt'] else 'no prompt'}"
+              + ("" if result["eligible"] else f" ({result['subtype']} is a snapshot)"))
+        for c in result["novel_inferred"]:
+            print(f"  [inferred, overlap {c['overlap']}] {c['claim']}")
+        for q in result["novel_quotes"]:
+            print(f'  [quote] "{q}"')
+        return 0
     try:
         plan = build_plan(facts, pages, vault_root, args.synthesis_slug)
     except KeyError as exc:
@@ -448,12 +692,15 @@ def main(argv: list[str]) -> int:
         return 0
 
     s = plan["summary"]
-    print(f"Crystallize {plan['synthesis_path']} → {s['merge']} merge / "
+    print(f"Crystallize {plan['synthesis_path']} → {s['merge']} merge / {s['create']} create / "
           f"{s['already_present']} already-present / {s['unhomed']} unhomed")
     print()
+    for page in plan["new_pages"]:
+        print(f"  [new page] {page['path']} ({page['facts']} fact(s), "
+              f"{len(page['sources'])} source(s))")
     for r in plan["rows"]:
-        if r["status"] == "merge":
-            print(f"  [merge → {r['target_slug']}] ({r['provenance']}, "
+        if r["status"] in ("merge", "create"):
+            print(f"  [{r['status']} → {r['target_slug']}] ({r['provenance']}, "
                   f"sources: {r['source_basis']})")
             print(f"    {r['claim_line']}")
             if r.get("quote_line"):
@@ -469,7 +716,7 @@ def main(argv: list[str]) -> int:
         elif r["status"] == "already_present":
             print(f"  [already on {r['target_slug']}] {r['fact'][:70]}")
         else:
-            print(f"  [unhomed] {r['fact'][:70]}")
+            print(f"  [unhomed] {r['fact'][:70]}" + (f" ({r['note']})" if r.get("note") else ""))
     return 0
 
 
