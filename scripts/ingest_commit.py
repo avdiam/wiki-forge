@@ -21,8 +21,9 @@ What it does, in order:
    failed gate also restores the listed pages to HEAD (new ones are removed),
    after copying them to a temp folder. `--allow-structural` skips the gate.
 1. Regenerates the split indexes (`update_index.py`).
-2. Classifies each `--paths` entry as created (untracked) or updated (tracked)
-   *before* staging, so the lists are derived, never typed.
+2. Classifies each `--paths` entry as created (not in HEAD), updated, or removed
+   (in HEAD, gone from disk), so the lists are derived, never typed. A rename
+   is the old and the new path, both listed; `git mv` and a plain move both work.
 3. Stages exactly the write list + the index outputs + the raw source and
    commits **only those paths** (`git commit -- <paths>`), so unrelated changes
    the user had staged stay out of the ingest commit. Never `git add .`.
@@ -35,7 +36,7 @@ What it does, in order:
 The `log.md` entry and the mechanical `lint_log` row stay uncommitted; the
 coordinator's `close_operation.py ingest` commits them with the telemetry row.
 
-Output: a short header (`Commit:`, `Created:`, `Updated:`, per-step status),
+Output: a short header (`Commit:`, `Created:`, `Updated:`, `Removed:` if any, per-step status),
 then the lint summary. Exit codes: 0 = all done; 1 = nothing committed (bad
 input, index or git failure; the working tree is as the agent left it);
 3 = committed, but a post-commit step (log, backfill, lint) failed — the
@@ -84,7 +85,10 @@ def script(name: str, *argv: str) -> subprocess.CompletedProcess:
 
 
 def normalize_paths(wiki: Path, raw: list) -> list:
-    """Wiki-relative POSIX page paths, deduplicated in order; reject anything outside pages/."""
+    """Wiki-relative POSIX page paths, deduplicated in order; reject anything outside pages/.
+
+    A path gone from disk is accepted if HEAD has it: the ingest removes that page (a rename's old name).
+    """
     out = []
     for p in raw:
         for part in p.split(","):
@@ -102,7 +106,7 @@ def normalize_paths(wiki: Path, raw: list) -> list:
                 part = part[len("wiki/"):]
             if not part.startswith("pages/") or part.startswith("pages/indexes/") or ".." in Path(part).parts:
                 raise InputError(f"not a wiki page path (expected pages/<type>/<slug>.md): {p}")
-            if not (wiki / part).is_file():
+            if not (wiki / part).is_file() and head_text(wiki, part) is None:
                 raise InputError(f"no such page: {part}")
             if part not in out:
                 out.append(part)
@@ -181,6 +185,9 @@ def fix_hint(check: str, item: tuple, paths: list, disk: dict) -> str:
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
         if target in disk:
             return f"add {disk[target]['path']} to --paths (it exists but is not in this commit)"
+        removed = next((p for p in paths if Path(p).stem == slug), None)
+        if removed and slug not in disk:
+            return f"repoint the link: this ingest removes {removed}"
         if slug in disk:
             return f"write [[{slug}]]" if check != "broken_links" or name == slug else f"write [[{slug}|{name}]]"
         return "write the name as plain text" if check == "broken_links" else "remove the entry"
@@ -199,10 +206,11 @@ def fix_hint(check: str, item: tuple, paths: list, disk: dict) -> str:
 def rollback(wiki: Path, paths: list) -> None:
     """Copy `paths` to a temp folder, then restore them to HEAD (pages HEAD lacks are removed)."""
     saved = Path(tempfile.mkdtemp(prefix="wiki-ingest-rollback-"))
-    for p in paths:
+    on_disk = [p for p in paths if (wiki / p).is_file()]
+    for p in on_disk:
         (saved / p).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(wiki / p, saved / p)
-    print(f"Copies of the {len(paths)} listed pages: {saved}")
+    print(f"Copies of the {len(on_disk)} listed pages: {saved}")
     in_head = [p for p in paths if head_text(wiki, p) is not None]
     if in_head:
         git(wiki, "restore", "--source=HEAD", "--staged", "--worktree", "--", *in_head)
@@ -227,7 +235,8 @@ def main(argv: list) -> int:
     ap.add_argument("--source", required=True, help="Raw vault file, project-relative (vault/...) or absolute")
     ap.add_argument("--title", required=True, help="Source title (commit subject and log entry)")
     ap.add_argument("--paths", nargs="+", required=True,
-                    help="Every page written this ingest (WRITE_LIST), wiki-relative; commas also accepted")
+                    help="Every page written this ingest (WRITE_LIST), wiki-relative; commas also accepted. "
+                         "For a rename, list both the old and the new path")
     ap.add_argument("--contradictions", type=int, default=0, help="Contradictions recorded (plan + late-found)")
     ap.add_argument("--verify-decision", action="append", default=[], metavar="SLUG=Y|P|N")
     ap.add_argument("--contradiction-outcome", action="append", default=[], metavar="A|B=OUTCOME")
@@ -276,13 +285,16 @@ def main(argv: list) -> int:
         if r.returncode != 0:
             raise RuntimeError(f"update_index.py exited {r.returncode}: {(r.stderr or r.stdout).strip()[:300]}")
 
-        tracked = set(git(wiki, "ls-files", "--", *paths).split())
-        created = [p for p in paths if p not in tracked]
-        updated = [p for p in paths if p in tracked]
+        removed = [p for p in paths if not (wiki / p).is_file()]
+        # HEAD, not the index: after `git mv` the new name is already in the index
+        created = [p for p in paths if p not in removed and head_text(wiki, p) is None]
+        updated = [p for p in paths if p not in removed and p not in created]
 
         index_paths = [p for p in INDEX_OUTPUTS if (wiki / p).exists()]
         stage = paths + index_paths + [str(src)]
-        git(wiki, "add", "--", *stage)
+        git(wiki, "add", "--", *(p for p in stage if p not in removed))
+        if removed:  # `git add` refuses a path that `git mv` already took out of the index
+            git(wiki, "rm", "--cached", "--quiet", "--ignore-unmatch", "--", *removed)
         if not git(wiki, "diff", "--cached", "--name-only", "--", *stage).strip():
             raise RuntimeError("nothing to commit: the listed pages have no changes")
 
@@ -291,6 +303,8 @@ def main(argv: list) -> int:
             body += ["-m", f"- Created: {slugs(created)}"]
         if updated:
             body += ["-m", f"- Updated: {slugs(updated)}"]
+        if removed:
+            body += ["-m", f"- Removed: {slugs(removed)}"]
         if a.trailer:
             body += ["-m", "\n".join(t.strip() for t in a.trailer if t.strip())]
         git(wiki, "commit", "-m", f"ingest: {a.title}", *body, "--", *stage)
@@ -305,7 +319,8 @@ def main(argv: list) -> int:
     r = script("append_log.py", "ingest", "--title", a.title,
                "--created", ",".join(Path(p).stem for p in created),
                "--updated", ",".join(Path(p).stem for p in updated),
-               "--contradictions", str(a.contradictions), "--commit", commit, "--wiki", str(wiki))
+               "--contradictions", str(a.contradictions), "--commit", commit, "--wiki", str(wiki),
+               *(["--note", f"Removed: {slugs(removed)}"] if removed else []))
     if r.returncode == 0:
         status.append("Log: appended")
     else:
@@ -349,6 +364,8 @@ def main(argv: list) -> int:
     print(f"Commit: {commit}")
     print(f"Created: {slugs(created) or 'none'}")
     print(f"Updated: {slugs(updated) or 'none'}")
+    if removed:
+        print(f"Removed: {slugs(removed)}")
     for line in status:
         print(line)
     if lint_out:

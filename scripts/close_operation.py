@@ -113,6 +113,12 @@ def footer_value(text: str, key: str) -> str | None:
     return hits[-1] if hits else None
 
 
+def commit_hash(value: str | None) -> str | None:
+    """The hash a `Commit:` value starts with; remarks after it are ignored."""
+    m = re.match(r"`?([0-9a-f]{7,40})\b", value or "")
+    return m.group(1) if m else None
+
+
 SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
@@ -258,9 +264,8 @@ def close_ingest(a, wiki: Path, text: str, warnings: list) -> dict:
     source = a.source or brief.get("source_path")
     if not source:
         raise FooterError("need --brief or --source")
-    commit = footer_value(text, "Commit")
-    commit = commit.split()[0] if commit else None
-    if not commit or not re.fullmatch(r"[0-9a-f]{7,40}", commit):
+    commit = commit_hash(footer_value(text, "Commit"))
+    if not commit:
         raise FooterError("ingest result has no `Commit: <hash>` line (HALT/rollback?); nothing logged")
     git(wiki, "cat-file", "-e", f"{commit}^{{commit}}")
 

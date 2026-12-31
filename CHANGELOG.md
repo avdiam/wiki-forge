@@ -18,6 +18,8 @@ Working toward 1.0.0.
   separately.
 - Every crystallize decision, including a declined offer, is recorded in
   `.meta/crystallize_log.jsonl`.
+- An ingest can rename a page in a single commit. Closing an ingest no longer
+  fails when the report has text after the commit hash.
 
 ## 0.29 (December 2026)
 

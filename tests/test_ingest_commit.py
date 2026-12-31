@@ -185,6 +185,69 @@ class IngestCommitTests(unittest.TestCase):
         self.assertEqual((saved / "pages/concepts/old-concept.md").read_text(encoding="utf-8"), written)
         self.assertIn("[[nobody]]", (saved / "pages/sources/2026-11-16-src.md").read_text(encoding="utf-8"))
 
+    # ---- renames
+
+    def _rename(self, git_mv: bool = False):
+        """old-concept -> new-concept, with the linking source page repointed."""
+        src, old = self._linked_pair()
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "linked pair")
+        new = old.with_name("new-concept.md")
+        if git_mv:
+            git(self.root, "mv", str(old), str(new))
+        else:
+            old.rename(new)
+        self._append(new, "\nRenamed.\n")
+        src.write_text(src.read_text(encoding="utf-8").replace("[[old-concept]]", "[[new-concept]]"), encoding="utf-8")
+        return src, old, new
+
+    RENAME = ("--paths", "pages/sources/2026-11-16-src.md", "pages/concepts/new-concept.md",
+              "pages/concepts/old-concept.md")
+
+    def test_rename_is_one_commit(self):
+        for git_mv in (False, True):
+            with self.subTest(git_mv=git_mv):
+                self.tearDown()
+                self.setUp()
+                self._rename(git_mv)
+                rc, out = self.gated(*self.RENAME)
+                self.assertEqual(rc, 0, out)
+                self.assertIn("Created: new-concept\n", out)
+                self.assertIn("Updated: 2026-11-16-src\n", out)
+                self.assertIn("Removed: old-concept\n", out)
+                files = git(self.root, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n")
+                self.assertIn("D\twiki/pages/concepts/old-concept.md", files)
+                self.assertIn("A\twiki/pages/concepts/new-concept.md", files)
+                self.assertIn("- Removed: old-concept", git(self.root, "log", "-1", "--format=%B"))
+                self.assertIn("Removed: old-concept", (self.wiki / "log.md").read_text(encoding="utf-8"))
+                self.assertEqual(git(self.root, "status", "--porcelain", "--", "wiki/pages"), "")
+
+    def test_rename_with_a_leftover_link_is_blocked_and_rolled_back(self):
+        for git_mv in (False, True):
+            with self.subTest(git_mv=git_mv):
+                self.tearDown()
+                self.setUp()
+                src, old, new = self._rename(git_mv)
+                self._append(src, "\n[[old-concept]]\n")
+                rc, out = self.gated(*self.RENAME, "--rollback")
+                self.assertEqual(rc, 4)
+                self.assertIn("-> old-concept. Fix: repoint the link: this ingest removes pages/concepts/old-concept.md", out)
+                self.assertTrue(old.is_file())
+                self.assertFalse(new.exists())
+                self.assertEqual(git(self.root, "status", "--porcelain", "--", "wiki/pages"), "")
+                saved = Path(re.search(r"Copies of the 2 listed pages: (.+)", out).group(1).strip())
+                self.addCleanup(shutil.rmtree, saved, True)
+                self.assertIn("Renamed.", (saved / "pages/concepts/new-concept.md").read_text(encoding="utf-8"))
+
+    def test_unlisted_deletion_stays_out(self):
+        self._page("concepts", "user-page", "User")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "user page")
+        (self.wiki / "pages" / "concepts" / "user-page.md").unlink()  # the user's own deletion
+        self._linked_pair()
+        self.assertEqual(self.gated(*self.PAIR)[0], 0)
+        self.assertNotIn("user-page.md", git(self.root, "show", "--name-only", "--format=", "HEAD"))
+
     def test_hints_resolve_the_link_shapes_seen_in_past_ingests(self):
         disk = {"ido-levi": {"path": "pages/entities/ido-levi.md"}, "context7": {"path": "pages/entities/context7.md"}}
         for target, want in [("Ido Levi", "write [[ido-levi|Ido Levi]]"), ("context7.md", "write [[context7]]"),
