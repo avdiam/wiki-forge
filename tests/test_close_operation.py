@@ -162,6 +162,13 @@ class TestCloseIngest(unittest.TestCase):
         self.assertIn("Commit", out["error"])
         self.assertEqual(rows(self.repo.wiki, "ingest_log.jsonl"), [])
 
+    def test_text_after_the_hash_is_ignored(self):
+        h = self.repo.fake_ingest()
+        for line in (f"{h}, preceded by abc1234 (deletion only)", f"`{h}`", f"{h}."):
+            self.assertEqual(close_operation.commit_hash(line), h, line)
+        for line in ("none", "not committed", "", None, "abc12", f"{h}xyz", "see " + h):
+            self.assertIsNone(close_operation.commit_hash(line), line)
+
     def test_brief_and_triage_tick(self):
         triage = self.repo.root / "dev/ingest-triage-2026-11-01.md"
         triage.write_text(TRIAGE, encoding="utf-8")

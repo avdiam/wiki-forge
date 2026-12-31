@@ -299,7 +299,7 @@ python "${CLAUDE_PLUGIN_ROOT}/scripts/ingest_commit.py" <wiki> --source "<vault_
 `<vault_source>` is the project-relative path the ingest consumed, e.g.
 `vault/Web Articles/2026-04-15-foo.md`. The script, in order: runs the
 structural gate (below); regenerates
-the split indexes; derives Created/Updated from git (untracked = created);
+the split indexes; derives Created/Updated/Removed from git;
 stages exactly `--paths` + the index outputs + the raw source and commits
 only those paths (`ingest: <title>` with the Created/Updated lines; the
 user's unrelated edits, staged or not, stay out); appends the `log.md`
@@ -308,6 +308,11 @@ mechanical lint, which writes the `lint_log.jsonl` row. Never `git add`,
 `git commit`, `update_index.py`, `append_log.py` or `lint_wiki.py` by hand
 on the normal path. Add `--trailer "<line>"` for each commit trailer your
 instructions require.
+
+**Renames** (only when the plan has a RENAME line). `git mv` the page, edit it,
+repoint every link to the old slug, and list **both** the old and the new path
+in `--paths`: the script commits the removal and the new page together. Never
+commit the deletion separately.
 
 **Telemetry backfills** (only when the dispatch carried decisions; most
 ingests have none). Add one flag per decision tracked in step 3b, using
@@ -373,6 +378,9 @@ Lint findings: <key non-zero counts, or "clean">
 
 [if 10th/20th/30th post-lint ingest:] Reminder: full /wiki-lint due per cadence rule.
 ```
+
+Put the hash alone on the `Commit:` line; remarks go on their own line. For a
+rename, list the new page under Created and add a `Removed:` list.
 
 Keep the report tight — the dispatching skill relays it to the user.
 
