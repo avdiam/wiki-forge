@@ -163,13 +163,16 @@ Use Obsidian `[[wikilinks]]` for every internal reference. Targets resolve by sl
 6. **Commit after every operation.** One commit per ingest/capture/query-filed/
    lint, with a descriptive message.
 7. **Human in the loop on ingest.** Present 3–5 key takeaways and wait for
-   emphasis/skip feedback before touching pages.
+   emphasis/skip feedback before touching pages. The one exception is an
+   ingest the user started with `--auto`: each gate takes its recommended
+   choice, and the commit and log entry say `Approval: auto`.
 8. **Prefer edits over creates.** See "Creating new pages vs editing existing".
 9. **>5 contradictions hard stop.** If processing a source would contradict
    more than 5 existing pages, STOP before touching anything. Surface the
    conflict list to the user and ask whether this is paradigm-shifting
    material that deserves discussion before being absorbed. Do not try to
-   reconcile silently.
+   reconcile silently. An `--auto` ingest leaves such a source unwritten and
+   reports it.
 10. **Temporal facts are not contradictions.** A changed number, version or
     count is a dated snapshot: keep both values with their dates
     (`[2026-04] 12K stars → [2026-09] 30K stars`) instead of a contradiction callout.

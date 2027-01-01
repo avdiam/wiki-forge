@@ -8,6 +8,16 @@ include breaking changes. Patch releases are grouped under their minor version.
 
 Working toward 1.0.0.
 
+## 0.31 (January 2027)
+
+- `/wiki-ingest <path> --auto` and `/wiki-ingest all new --auto` ingest without
+  waiting at the approval gates: each gate takes its recommended choice. Sources
+  that hit a hard stop (more than 5 contradictions, a likely credential) are set
+  aside unwritten and reported. A batch stops after 10 ingests.
+- `/wiki-capture <source> --auto` captures and then ingests the same way.
+- Auto ingests are marked `Approval: auto` in the commit and `log.md`, and every
+  new `ingest_log.jsonl` row has an `approval` field.
+
 ## 0.30 (December 2026)
 
 - After saving an answer that holds at least two facts missing from the concept,

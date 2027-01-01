@@ -10,7 +10,7 @@ Created/Updated lists become one call (script audit #8, s142).
         --title "Source title" --paths pages/sources/2026-04-15-foo.md pages/concepts/bar.md \
         [--contradictions N] [--verify-decision slug=Y|P|N ...] \
         [--contradiction-outcome "slug-a|slug-b=a_wins|b_wins|both_stand|defer" ...] \
-        [--trailer "Co-Authored-By: ..."] [--rollback | --allow-structural] [--no-lint]
+        [--trailer "Co-Authored-By: ..."] [--rollback | --allow-structural] [--auto] [--no-lint]
 
 What it does, in order:
 0. Structural gate: compares the wiki at HEAD with HEAD + `--paths` (exactly
@@ -27,7 +27,8 @@ What it does, in order:
 3. Stages exactly the write list + the index outputs + the raw source and
    commits **only those paths** (`git commit -- <paths>`), so unrelated changes
    the user had staged stay out of the ingest commit. Never `git add .`.
-4. Appends the `log.md` entry with the real short hash.
+4. Appends the `log.md` entry with the real short hash. `--auto` marks the
+   commit body and this entry with `Approval: auto` (no human reviewed the plan).
 5. Runs the post-commit telemetry backfills for any verify-clearing /
    contradiction-resolution decisions (post-commit on purpose: a
    late-contradiction rollback never reaches here, so no phantom stamps).
@@ -61,6 +62,7 @@ SCRIPTS = Path(__file__).resolve().parent
 INDEX_OUTPUTS = ["pages/indexes", ".meta/categories-index.json", ".meta/index_stats.json"]
 VERIFY_DECISIONS = {"Y", "P", "N"}
 CONTRA_OUTCOMES = {"a_wins", "b_wins", "both_stand", "defer"}
+AUTO_MARK = "Approval: auto"  # `git log --grep` target in the wiki-ingest skill's auto-mode.md
 
 
 class InputError(Exception):
@@ -246,6 +248,8 @@ def main(argv: list) -> int:
                       help="If the structural gate fails, restore the listed pages to HEAD (copies are kept)")
     gate.add_argument("--allow-structural", action="store_true",
                       help="Commit without the structural gate (only when the user accepted the issues)")
+    ap.add_argument("--auto", action="store_true",
+                    help="The dispatch said `Approval: auto`: mark the commit and the log entry")
     ap.add_argument("--no-lint", action="store_true", help="Skip the mechanical lint (tests, dry runs)")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
@@ -305,6 +309,8 @@ def main(argv: list) -> int:
             body += ["-m", f"- Updated: {slugs(updated)}"]
         if removed:
             body += ["-m", f"- Removed: {slugs(removed)}"]
+        if a.auto:
+            body += ["-m", f"- {AUTO_MARK}"]
         if a.trailer:
             body += ["-m", "\n".join(t.strip() for t in a.trailer if t.strip())]
         git(wiki, "commit", "-m", f"ingest: {a.title}", *body, "--", *stage)
@@ -316,11 +322,12 @@ def main(argv: list) -> int:
     # ---- post-commit: log, backfills, lint (failures reported, never undo the commit)
     status = [f"Structural gate: {gate_status}"]
     failed = False
+    notes = ([f"Removed: {slugs(removed)}"] if removed else []) + ([AUTO_MARK] if a.auto else [])
     r = script("append_log.py", "ingest", "--title", a.title,
                "--created", ",".join(Path(p).stem for p in created),
                "--updated", ",".join(Path(p).stem for p in updated),
                "--contradictions", str(a.contradictions), "--commit", commit, "--wiki", str(wiki),
-               *(["--note", f"Removed: {slugs(removed)}"] if removed else []))
+               *(["--note", "; ".join(notes)] if notes else []))
     if r.returncode == 0:
         status.append("Log: appended")
     else:

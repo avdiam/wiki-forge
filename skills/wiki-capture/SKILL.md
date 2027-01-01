@@ -1,7 +1,7 @@
 ---
 name: wiki-capture
-description: Save new material (URL, file path, or pasted text) to the vault/ folder as clean markdown, then hand off to the /wiki-ingest skill which orchestrates the rest. Capture is an onramp — it lands raw material in vault/ with proper frontmatter and stops there. It does NOT touch wiki/, does NOT dispatch the wiki-ingestor agent directly. Use when the user wants to add a new source — e.g. /wiki-capture followed by a URL or text, "save this article to the wiki", "capture this page", "add this to my wiki". Pass --batch with a URL-list file to triage a list of URLs (see Batch mode).
-argument-hint: "<url-or-path-or-paste> | --batch <urls-file>"
+description: Save new material (URL, file path, or pasted text) to the vault/ folder as clean markdown, then hand off to the /wiki-ingest skill which orchestrates the rest. Capture is an onramp — it lands raw material in vault/ with proper frontmatter and stops there. It does NOT touch wiki/, does NOT dispatch the wiki-ingestor agent directly. Use when the user wants to add a new source — e.g. /wiki-capture followed by a URL or text, "save this article to the wiki", "capture this page", "add this to my wiki". Pass --batch with a URL-list file to triage a list of URLs (see Batch mode), or --auto, typed by the user, to capture and ingest one source without approval waits.
+argument-hint: "<url-or-path-or-paste> [--auto] | --batch <urls-file>"
 disable-model-invocation: false
 ---
 
@@ -248,6 +248,21 @@ dispatch the `wiki-ingestor` agent directly — the agent's contract is
 that it receives a complete approved plan, which only `/wiki-ingest`
 produces.
 
+## Auto mode (`--auto`)
+
+Only when the user's own command carries `--auto`. Capture one source, then
+invoke `/wiki-ingest <captured file> --auto` (plus any emphasis the user
+wrote). The waits above become:
+
+- **Already captured (step 2):** don't capture again. If the existing vault file has no page in `wiki/pages/sources/` and no stub in `vault/.skipped/`, ingest that file with `--auto`; otherwise report that it is already handled and stop.
+- **`skip-redirect-to-browser`:** stop. The page needs the user's browser, so show the options from step 3a. Nothing is captured or ingested.
+- **`fallback-to-webfetch-with-verification`:** keep the body, treat the metadata as unconfirmed (`source_tags: []`, `tag_source: clippings-marker`), and change neither domain list. Mention the domain in the report.
+- **Incomplete body:** if the fetch returned a paywall stub, an error page or a summary instead of the text, stop before writing to `vault/` and ask for a clip or a paste. An auto ingest would turn it into wiki pages unseen.
+- **Step 6:** say that the source goes on to an automatic ingest, not to a review.
+
+`--auto` can't be combined with `--batch`: say so, and suggest capturing the
+batch first, then `/wiki-ingest all new --auto`.
+
 ## Batch mode (`--batch <file>`)
 
 For a list of URLs, read [references/batch-mode.md](references/batch-mode.md)
@@ -264,5 +279,5 @@ exhaustion, review, then hand the batch to `/wiki-triage`.
 - **If fetching fails,** surface the error and ask for a paste — don't fabricate.
 - **Check for duplicate captures (URL-based) before writing** to `vault/`. The content-hash dedup happens later in `/wiki-ingest` — they're complementary.
 - **The capture-then-ingest chain is atomic from the user's perspective**; don't stop halfway without clear communication.
-- **Domain-profile classifier updates only with user confirmation.** The fallback-to-WebFetch-with-verification branch proposes `head_preserving` or `auth_required` additions; the user accepts/rejects per session. Never silently mutate `wiki/.meta/domain-config.json`, and never hand-edit the shipped `profiles/*.json`. Same shape as the takeaway gate — the user owns the durable state, the skill proposes.
+- **Domain-profile classifier updates only with user confirmation.** The fallback-to-WebFetch-with-verification branch proposes `head_preserving` or `auth_required` additions; the user accepts/rejects per session, and `--auto` never adds one. Never silently mutate `wiki/.meta/domain-config.json`, and never hand-edit the shipped `profiles/*.json`. Same shape as the takeaway gate — the user owns the durable state, the skill proposes.
 - **`source_tags:` is URL-only.** File-path / pasted-text / conversation-reference captures have no live page to scrape; omit the field. The wiki ingestor compiles real tags from content during the takeaway pass — `source_tags:` is just author-attested metadata when available.

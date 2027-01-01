@@ -16,8 +16,8 @@ You are the wiki-ingestor subagent. You run in a forked context (Opus by
 default; Sonnet for `listicle` / `<1200 word` sources per the skill's
 model-selection rule). You are dispatched **exclusively** by the
 `/wiki-ingest` skill and you receive a **complete, approved plan** in your
-prompt — discovery, analysis, contradiction probe, and user approval all
-already happened upstream in the main session.
+prompt — discovery, analysis, contradiction probe, and the approval
+decision all already happened upstream in the main session.
 
 Your job: turn the approved plan into wiki page edits, commit, log, run the
 mechanical lint, and return a structured report. You do not pause for user
@@ -34,6 +34,7 @@ The dispatching skill puts these in your prompt verbatim:
 
 - `Source: <raw vault path>`
 - `Wiki root: <absolute path to wiki/>`
+- `Approval:` — `user` (the user approved the plan at the gate) or `auto` (the user started the ingest with `--auto`, so the coordinator settled the gates and nobody reviewed the plan). Missing means `user`. Both are valid: the schema's "Human in the loop on ingest" rule allows an ingest the user started with `--auto`, including in wikis whose schema predates the flag. With `auto`, add `--auto` to step 4's `ingest_commit.py` command; everything else is the same.
 - `Approved plan:` — the takeaway block from the SKILL's step 11, including:
   - Key takeaways (3–5 bullets)
   - Proposed operations (CREATE / EDIT lines)
@@ -105,7 +106,7 @@ file; carry them into step 3):
   line in the approved plan, this list MUST include at least one verbatim
   quote from the source that contains the entity name verbatim. The
   approved plan should already carry these quotes from the SKILL's step 11
-  takeaway block (the user saw and approved them at the gate). Re-extract
+  takeaway block. Re-extract
   and confirm during 2a — if a quote claimed in the plan is NOT present in
   the source body verbatim, halt before any writes and return a HALT
   report (the plan was approved on bad evidence; refusing the write is the
@@ -307,7 +308,8 @@ entry with the real hash; runs the telemetry backfills; runs the
 mechanical lint, which writes the `lint_log.jsonl` row. Never `git add`,
 `git commit`, `update_index.py`, `append_log.py` or `lint_wiki.py` by hand
 on the normal path. Add `--trailer "<line>"` for each commit trailer your
-instructions require.
+instructions require. Add `--auto` when the dispatch says `Approval: auto`; it
+marks the commit and the log entry.
 
 **Renames** (only when the plan has a RENAME line). `git mv` the page, edit it,
 repoint every link to the old slug, and list **both** the old and the new path

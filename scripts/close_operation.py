@@ -289,7 +289,8 @@ def close_ingest(a, wiki: Path, text: str, warnings: list) -> dict:
             "--source-type", a.source_type or source_type_of(Path(source), project_root, warnings),
             "--source-word-count", str(words),
             "--pages-created", ",".join(created), "--pages-updated", ",".join(updated),
-            "--contradictions-flagged", str(contra_n), "--commit-hash", commit]
+            "--contradictions-flagged", str(contra_n), "--commit-hash", commit,
+            "--approval", "auto" if brief.get("approval") == "auto" else "user"]
     argv += cost_argv(usage, a.duration_ms, warnings)
     ok = run_appender("append_ingest_log.py", argv, warnings)
     tcommit = commit_paths(wiki, [".meta/ingest_log.jsonl", "log.md", ".meta/lint_log.jsonl",

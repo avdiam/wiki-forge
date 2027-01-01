@@ -154,6 +154,16 @@ class TestCloseIngest(unittest.TestCase):
         self.assertEqual(close_operation.report_list(report, "Updated"),
                          ["agents-md", "goal", "claude-code-skills", "ralph-loop"])
 
+    def test_auto_approval_from_the_brief(self):
+        brief = self.repo.root / "brief.json"
+        brief.write_text(json.dumps({"source_path": "vault/Clippings/2026-11-02-new-source.md", "word_count": 9,
+                                     "suggested_slug": "2026-11-02-new-source", "approval": "auto"}), encoding="utf-8")
+        h = self.repo.fake_ingest()
+        code, out = run_close(["ingest", "--wiki", str(self.repo.wiki), "--brief", str(brief),
+                               "--duration-ms", "42", "--no-triage"], f"Commit: {h}\n")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(rows(self.repo.wiki, "ingest_log.jsonl")[-1]["approval"], "auto")
+
     def test_missing_commit_line_logs_nothing(self):
         code, out = run_close(["ingest", "--wiki", str(self.repo.wiki),
                                "--source", "vault/Clippings/2026-11-02-new-source.md"],
@@ -183,6 +193,7 @@ class TestCloseIngest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertFalse(brief.exists(), "brief is consumed after a logged row")
         self.assertEqual(rows(self.repo.wiki, "ingest_log.jsonl")[-1]["source_word_count"], 1234)
+        self.assertEqual(rows(self.repo.wiki, "ingest_log.jsonl")[-1]["approval"], "user")  # brief without the field
         t = out["triage"]
         self.assertEqual((t["batch"], t["done"], t["total"], t["batch_complete"], t["all_complete"]),
                          (1, 2, 2, True, False))
@@ -353,6 +364,17 @@ class TestPreflight(unittest.TestCase):
         nas = self.repo.root / "vault/Clippings/2026-11-04-notes.md"
         nas.write_text("---\nnot_a_source: true\n---\nx\n", encoding="utf-8")
         self.assertEqual(self.pf(nas)[0], 2)
+
+    def test_auto_is_recorded_and_changes_no_gate(self):
+        src = self.repo.root / "vault/Clippings/2026-11-02-new-source.md"
+        reports = {}
+        for auto in (False, True):
+            code, rep = ingest_preflight.run(self.repo.wiki, src, self.out, auto=auto)
+            self.assertEqual(code, 0, rep)
+            brief = json.loads((self.out / "ingest-brief-2026-11-02-new-source.json").read_text(encoding="utf-8"))
+            self.assertEqual((brief["approval"], rep.pop("approval")), ("auto" if auto else "user",) * 2)
+            reports[auto] = rep
+        self.assertEqual(reports[True], reports[False])
 
     def test_rename_untracked_and_collision(self):
         clip = self.repo.root / "vault/Clippings/2026-11-05-Some Title.md"
