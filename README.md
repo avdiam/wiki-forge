@@ -37,7 +37,7 @@ You drop a paper into vault/
     │  Extracts concepts, entities, claims
     │  Cross-references with existing pages
     │  Flags contradictions with older sources
-    │  Waits for your approval before writing
+    │  Waits for your approval before writing (unless you pass --auto)
     ▼
 Wiki pages are created/updated
     │  sources/   — what each source says
@@ -121,6 +121,20 @@ It never writes over an existing wiki.
 The ingestor presents 3-5 key takeaways and waits for your go-ahead
 before touching any pages. If a source contradicts >5 existing pages,
 it halts and asks you to discuss — that's paradigm-shifting material.
+
+To skip the wait, add `--auto`:
+
+```bash
+/wiki-ingest vault/2026-04-15-paper.md --auto
+/wiki-ingest all new --auto                            # up to 10 sources per run
+/wiki-capture https://example.com/article --auto       # capture and ingest
+```
+
+Each gate then takes its recommended choice. New single-source pages are marked
+`verify: true`, and new categories, renames and existing contradictions are left
+for you. A source that contradicts more than 5 pages, or seems to contain a
+credential, is set aside unwritten. The run ends with a list of what needs your
+attention, and `git log --grep="Approval: auto"` finds every auto ingest.
 
 ### 4. Query the compiled knowledge
 
@@ -220,7 +234,7 @@ Helper scripts are not copied into the project; they run from the plugin.
 ## Architecture
 
 Skills run in the main session; heavy work goes to four subagents. Every write
-waits for your approval first.
+waits for your approval first, except an ingest you start with `--auto`.
 
 | Command | What it does | Subagent |
 | --- | --- | --- |

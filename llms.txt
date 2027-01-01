@@ -2,13 +2,13 @@
 
 > Turn your AI agent into a knowledge compiler. Feed sources once and let the LLM build a persistent, cross-referenced wiki that compounds over time. A Claude Code plugin: `claude plugin marketplace add avdiam/wiki-forge`, then `claude plugin install wiki-forge@wiki-forge`.
 
-Wiki Forge solves the problem of LLMs forgetting between sessions. Instead of re-reading raw documents every time (like RAG), sources are compiled once into structured wiki pages with cross-references, confidence levels and contradiction tracking. Queries read pre-compiled knowledge, not raw documents. Every write waits for the user's approval. Works for any domain: a per-wiki profile sets the category taxonomy, trusted sources and writing style.
+Wiki Forge solves the problem of LLMs forgetting between sessions. Instead of re-reading raw documents every time (like RAG), sources are compiled once into structured wiki pages with cross-references, confidence levels and contradiction tracking. Queries read pre-compiled knowledge, not raw documents. Every write waits for the user's approval, except an ingest the user starts with `--auto`. Works for any domain: a per-wiki profile sets the category taxonomy, trusted sources and writing style.
 
 ## Core commands
 
 - [/wiki-init](skills/wiki-init/): Bootstrap a wiki + vault: topic, base profile (generic or ai-tech), schema files, seed categories, domain profile, writing preferences.
 - [/wiki-capture](skills/wiki-capture/): Save a URL, file or paste to vault/ as clean markdown, then hand off to ingest.
-- [/wiki-ingest](skills/wiki-ingest/): Compile a vault source into wiki pages after an approval gate. Flags contradictions.
+- [/wiki-ingest](skills/wiki-ingest/): Compile a vault source into wiki pages after an approval gate, or without waiting with `--auto`. Flags contradictions.
 - [/wiki-query](skills/wiki-query/): Answer questions from compiled knowledge; every claim cites a wiki page.
 - [/wiki-ask](skills/wiki-ask/): Route a plain-English question to query, graph, summarize or trace.
 - [/wiki-lint](skills/wiki-lint/): Three-pass health check: mechanical, semantic, prioritized report.

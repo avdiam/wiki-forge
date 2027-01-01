@@ -22,8 +22,13 @@ Row schema:
       "output_tokens": 1440,
       "tool_uses": 47,
       "duration_ms": 312405,
-      "commit_hash": "a1b2c3d"
+      "commit_hash": "a1b2c3d",
+      "approval": "user"
     }
+
+`approval` is "user" (plan approved at the gate) or "auto" (`/wiki-ingest
+--auto`, nobody reviewed the plan). Rows from before v0.31.0 lack the field;
+they were all approved by the user.
 
 The four per-field token counts (input / cache_creation_input /
 cache_read_input / output) are surfaced by the Agent tool's `<usage>`
@@ -79,6 +84,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--tool-uses", type=optional_int, default=None, help="From <usage> block; '' or 'null' allowed")
     p.add_argument("--duration-ms", type=int, required=True, help="Wall-clock ms for the ingest")
     p.add_argument("--commit-hash", required=True)
+    p.add_argument("--approval", choices=["user", "auto"], default="user", help="auto = ingested with --auto")
     add_usage_json_arg(p)
     return p.parse_args(inject_usage_argv(argv))
 
@@ -100,6 +106,7 @@ def build_row(args: argparse.Namespace) -> dict:
         "tool_uses": args.tool_uses,
         "duration_ms": args.duration_ms,
         "commit_hash": args.commit_hash,
+        "approval": args.approval,
     }
 
 

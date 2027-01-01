@@ -8,10 +8,12 @@ triage-batch lookup. The model keeps only the decisions.
 
     python ingest_preflight.py --wiki wiki --source "vault/Clippings/2026-11-01-Foo Bar.md"
 
-Writes the full brief (ingest_source JSON + `source_type`, `quality`) to
+Writes the full brief (ingest_source JSON + `source_type`, `quality`, `approval`) to
 `<out-dir>/ingest-brief-<slug>.json` (default `.claude/tmp/` under the
 project root). The ingestor reads it by path, and `close_operation.py ingest
---brief` consumes and deletes it, so nothing is hand-transcribed.
+--brief` consumes and deletes it, so nothing is hand-transcribed. `--auto` (the
+user ran `/wiki-ingest --auto`) sets `approval` to "auto" instead of "user";
+it changes no check and no gate.
 
 stdout: one compact JSON object (no preview: the skill reads the source in
 full anyway):
@@ -29,6 +31,7 @@ full anyway):
       "source_type": "article" | null, "quality": "listicle" | null,
       "model": "sonnet|opus",
       "triage": {"file": "dev/ingest-triage-....md", "batch": 3} | null,
+      "approval": "user|auto",
       "gates": ["merge_mode", "duplicate", "pre_screen_warn", "pre_screen_auto_skip",
                 "secrets_high", "secrets_low", "renamed"]
     }
@@ -151,7 +154,7 @@ def triage_membership(project_root: Path, slug: str) -> dict | None:
     return {"file": rel(files[-1], project_root), "batch": batch}
 
 
-def run(wiki: Path, source: Path, out_dir: Path | None) -> tuple[int, dict]:
+def run(wiki: Path, source: Path, out_dir: Path | None, auto: bool = False) -> tuple[int, dict]:
     project_root = wiki.parent
     if not source.is_absolute():
         source = (Path.cwd() / source)
@@ -173,6 +176,7 @@ def run(wiki: Path, source: Path, out_dir: Path | None) -> tuple[int, dict]:
     brief["source_path"] = rel(source, project_root)
     brief["source_type"] = source_type
     brief["quality"] = quality
+    brief["approval"] = "auto" if auto else "user"
 
     screen = pre_screen(wiki, source.resolve())
     findings = scan(source, load_patterns(wiki))
@@ -224,6 +228,7 @@ def run(wiki: Path, source: Path, out_dir: Path | None) -> tuple[int, dict]:
         "quality": quality,
         "model": "sonnet" if quality == "listicle" or words < SONNET_WORD_THRESHOLD else "opus",
         "triage": triage_membership(project_root, slug),
+        "approval": brief["approval"],
         "gates": gates,
     }
     return 0, report
@@ -234,12 +239,13 @@ def main(argv: list) -> int:
     p.add_argument("--wiki", required=True, help="Wiki root")
     p.add_argument("--source", required=True, help="Raw vault file")
     p.add_argument("--out-dir", default=None, help="Brief directory (default <project>/.claude/tmp)")
+    p.add_argument("--auto", action="store_true", help="The user ran /wiki-ingest --auto: record approval=auto in the brief")
     a = p.parse_args(argv)
     wiki = Path(a.wiki).resolve()
     if not (wiki / "CLAUDE.md").is_file():
         print(json.dumps({"error": f"{wiki} is not a wiki root (no CLAUDE.md)"}))
         return 2
-    code, report = run(wiki, Path(a.source), Path(a.out_dir) if a.out_dir else None)
+    code, report = run(wiki, Path(a.source), Path(a.out_dir) if a.out_dir else None, auto=a.auto)
     print(json.dumps(report, ensure_ascii=False))
     return code
 

@@ -1,7 +1,7 @@
 ---
 name: wiki-ingest
-description: Compile a vault source file into wiki pages. Owns the entire pre-write pipeline — pre-process + dedup probe + pre-screen + source read + discovery (grep + hybrid_search) + analysis + contradiction probe + takeaway approval gate — then dispatches the wiki-ingestor agent with a complete approved plan to execute the writes. The agent is invoked exclusively by this skill; capture chains here, never to the agent. Use when the user runs /wiki-ingest, says "ingest this file", "process this source", or after wiki-capture chains into it.
-argument-hint: "<vault-path-or-all-new>"
+description: Compile a vault source file into wiki pages. Owns the entire pre-write pipeline — pre-process + dedup probe + pre-screen + source read + discovery (grep + hybrid_search) + analysis + contradiction probe + takeaway approval gate — then dispatches the wiki-ingestor agent with a complete approved plan to execute the writes. The agent is invoked exclusively by this skill; capture chains here, never to the agent. With --auto, typed by the user, it runs the same pipeline without waiting (each gate takes its recommended choice, and hard stops are set aside for the user). Use when the user runs /wiki-ingest, says "ingest this file", "process this source", or after wiki-capture chains into it.
+argument-hint: "<vault-path> | all new | rerun <path>  [--auto]"
 ---
 
 # wiki-ingest (orchestrator + analyzer + approval gate)
@@ -20,6 +20,11 @@ redirect input ("proceed with emphasis on X" / "skip the Y section" /
 `AskUserQuestion` calls, but multi-choice doesn't capture conversational
 free-form replies cleanly. The main thread is the right place for it.
 
+**`--auto`.** If the user's command carries this flag, read
+[references/auto-mode.md](references/auto-mode.md) before step 1. It replaces
+every wait below with a fixed decision. Without the flag, every gate waits;
+never switch it on yourself.
+
 ## Workflow (14 steps)
 
 ### 1. Validate input
@@ -29,6 +34,7 @@ Expect one of:
 - A path to a raw file: `/wiki-ingest vault/Web Articles/2026-04-15-foo.md`
 - `all new` — scan `vault/` for unprocessed files via `lint_wiki.py`'s `source_backlog`
 - `rerun <path>` — re-ingest a previously processed file
+- any of these plus `--auto` — no waiting at the gates ([references/auto-mode.md](references/auto-mode.md))
 
 If no argument given: ask the user which file, or offer to scan `vault/`
 (run `python "${CLAUDE_PLUGIN_ROOT}/scripts/lint_wiki.py" wiki --only source_backlog`).
@@ -352,8 +358,8 @@ frontmatter for `^verify: true` and for a non-empty `contradicts:` list. If eith
 matches, read [references/plan-conditional.md](references/plan-conditional.md) and
 insert its sections where the template marks them. Most ingests match neither.
 
-**Wait for the user's explicit reply before dispatching.** Acceptable
-replies:
+**Wait for the user's explicit reply before dispatching** (except with
+`--auto`). Acceptable replies:
 
 - `proceed` / `yes` / `go` → dispatch as-is.
 - `proceed with emphasis on X` / `skip the Y section` → bake into the dispatch prompt's "User emphasis / skip hints" block.
@@ -380,6 +386,7 @@ Use the Agent tool:
 Source: <raw vault path>
 Wiki root: <absolute path to wiki/>
 References: <this skill's base directory>/references
+Approval: user
 
 Approved plan:
 <paste the entire block from step 11 verbatim — Key takeaways,
@@ -420,6 +427,7 @@ Return your structured report.
 
 Notes on the prompt shape:
 
+- **`Approval:`** is `user` after a reply at the step-11 gate. With `--auto`, use the line from [references/auto-mode.md](references/auto-mode.md) instead: the agent must not be told that the user reviewed a plan they haven't.
 - **`References:`** is this skill's `references/` directory as an absolute path. The agent Reads rare-branch files from it on demand (agents can't rely on `${CLAUDE_PLUGIN_ROOT}` expanding in their shell).
 - **Pass the brief by path.** The agent reads the JSON file itself; pasting it costs output tokens and invites transcription errors.
 - **Do not paste the full source content.** The agent reads the raw file directly via the `Source:` path. Pasting it doubles token cost in the fork.
@@ -484,6 +492,7 @@ drop the ingest.
 ## Rules
 
 - **The agent is invoked exclusively through this skill.** Capture chains here, not to the agent. Do not dispatch the agent from any other context.
+- **`--auto` comes from the user's command only.** It never weakens the evidence rules, and hard stops are parked, not overridden.
 - **Approval gate stays in main session.** The user's reply pattern is free-form ("emphasize X, skip Y"); structured-question tools don't capture it. Do not delegate the gate to the agent via `AskUserQuestion`.
 - **One agent per file.** Never batch multiple files into a single ingestor call — it bloats context and causes cross-contamination.
 - **`all new` runs sequentially.** Run takeaway + approval + dispatch for each file in order. Do not parallelize — git commits, `log.md` append, and index regeneration race.

@@ -113,6 +113,18 @@ class IngestCommitTests(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("Structural gate: ok", out)
 
+    def test_auto_marks_commit_and_log(self):
+        self._linked_pair()
+        self.assertEqual(self.gated(*self.PAIR, "--auto")[0], 0)
+        self.assertIn("- Approval: auto", git(self.root, "log", "-1", "--format=%B"))
+        self.assertIn("Approval: auto", (self.wiki / "log.md").read_text(encoding="utf-8"))
+
+    def test_user_approved_ingest_has_no_auto_mark(self):
+        self._linked_pair()
+        self.assertEqual(self.gated(*self.PAIR)[0], 0)
+        self.assertNotIn("Approval:", git(self.root, "log", "-1", "--format=%B"))
+        self.assertNotIn("Approval:", (self.wiki / "log.md").read_text(encoding="utf-8"))
+
     def test_gate_blocks_new_broken_link_then_commits_after_fix(self):
         src, _ = self._linked_pair()
         before = git(self.root, "rev-parse", "HEAD")
